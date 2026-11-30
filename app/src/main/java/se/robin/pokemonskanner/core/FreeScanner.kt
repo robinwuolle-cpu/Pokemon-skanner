@@ -148,6 +148,68 @@ object FreeScanner {
         return first?.takeIf { it > 0 }?.let { ListingPrice(it, "SEK", "pris", shipping, title) }
     }
 
+    // ---------- Annonsens rubrik ----------
+
+    /** Kortnamn (och ev. ensamt kortnummer) som troligen står i annonsens rubrik. */
+    data class TitleHints(val names: List<String>, val number: String?)
+
+    private val suffixes = setOf("ex", "gx", "v", "vmax", "vstar", "lv.x", "break", "prime", "δ", "star", "◇")
+    private val noise = setOf(
+        "pokemon", "pokémon", "pokemonkort", "pokémonkort", "kort", "card", "cards", "tcg", "the", "and", "och", "med", "with", "från", "from",
+        "nm", "near", "mint", "lp", "mp", "hp", "played", "excellent", "good", "skick", "nyskick", "fint", "oanvänd", "ny", "nytt", "new",
+        "holo", "reverse", "rev", "foil", "full", "art", "alt", "alternate", "secret", "rare", "ultra", "hyper", "double", "illustration",
+        "special", "sir", "ir", "ar", "fa", "aa", "sr", "ur", "chr", "promo", "black", "star", "psa", "bgs", "cgc", "graded", "graderad",
+        "english", "engelsk", "engelska", "eng", "en", "svensk", "japansk", "japanese", "jp", "jap", "german", "säljes", "salu", "till", "köp",
+        "nu", "fast", "pris", "bud", "auktion", "st", "styck", "lot", "samling", "set", "booster", "pack", "the", "of", "edition", "1st", "first",
+        "shadowless", "unlimited", "sleeve", "toploader", "trainer", "energy", "item", "supporter", "stage", "basic", "kr", "sek", "eur",
+    )
+    private val pokemonWords = Regex("""(?i)\b(pok[eé]mon\w*|tcg|holo|ex|gx|vmax|vstar|psa|nm|reverse|rare|illustration|kort|card|promo)\b""")
+
+    fun titleHints(screenText: String): TitleHints {
+        val names = mutableListOf<String>()
+        var number: String? = null
+        val lines = screenText.lines().map { it.trim() }.filter { it.length in 5..140 }
+        val titleLines = lines.filter { pokemonWords.containsMatchIn(it) || slashNumber.containsMatchIn(it.uppercase()) || Regex("""#\s?\d{1,3}\b""").containsMatchIn(it) }
+        for (line in titleLines.take(6)) {
+            if (number == null) number = Regex("""#\s?0*(\d{1,3})\b""").find(line)?.groupValues?.get(1)
+            val words = line.replace(Regex("""[A-Z]{0,3}\d+[a-z]?\s?/\s?[A-Z]{0,3}\d+"""), " ")
+                .split(Regex("""[^\p{L}.'\-]+"""))
+                .map { it.trim('.', '-', '\'') }
+                .filter { it.isNotEmpty() }
+            // Ta bort brus men behåll ändelser som "ex" och "VMAX" efter ett namn.
+            val kept = mutableListOf<String>()
+            for (w in words) {
+                val lw = w.lowercase()
+                if (lw in suffixes && kept.isNotEmpty()) { kept += w; continue }
+                if (lw in noise || w.length < 3) { kept += "|"; continue }
+                kept += w
+            }
+            val groups = kept.joinToString(" ").split("|").map { it.trim() }.filter { it.isNotEmpty() }
+            for (g in groups) {
+                val ws = g.split(" ")
+                for (i in 0 until minOf(ws.size, 4)) {
+                    if (ws[i].lowercase() in suffixes) continue
+                    val next = ws.getOrNull(i + 1)
+                    if (next != null && next.lowercase() in suffixes) names += "${ws[i]} $next"
+                    if (next != null && next.lowercase() !in suffixes) names += "${ws[i]} $next"
+                    names += ws[i]
+                }
+            }
+        }
+        val clean = names.map { it.trim() }.filter { n -> n.count { it.isLetter() } >= 3 }
+            .distinctBy { it.lowercase() }
+        // Namn med ändelse (Charizard ex) först, sedan enkla namn, sist ordpar.
+        val ordered = clean.sortedBy { n ->
+            val parts = n.split(" ")
+            when {
+                parts.size == 2 && parts[1].lowercase() in suffixes -> 0
+                parts.size == 1 -> 1
+                else -> 2
+            }
+        }
+        return TitleHints(ordered.take(6), number)
+    }
+
     // ---------- Uppslag ----------
 
     fun scan(screenText: String, ocr: List<OcrLine>, tcgApiKey: String, rates: PriceLookup.Rates): Result {
@@ -155,9 +217,12 @@ object FreeScanner {
         val r = scanText(text, tcgApiKey, rates)
         if (r.cards.isNotEmpty()) return r
         // Inget nummer gav en träff – sök på kortnamnet i stället och låt användaren välja.
-        val names = nameCandidates(ocr, screenText)
+        // Annonsens rubrik säger ofta vilket kort det är ("Charizard ex 151 #199") – prova den först.
+        val hints = titleHints(screenText)
+        val names = (hints.names + nameCandidates(ocr, "")).distinctBy { it.lowercase() }.take(10)
         val wantedTotal = findNumbers(text).firstNotNullOfOrNull { it.second?.toIntOrNull() }
-        val wantedNumber = findNumbers(text).firstOrNull()?.first?.trimStart('0')
+        val wantedNumber = findNumbers(text).firstOrNull()?.first?.trimStart('0') ?: hints.number
+        val normText = norm(text)
         val alts = mutableListOf<JSONObject>()
         var failures = 0
         for (name in names) {
@@ -184,6 +249,9 @@ object FreeScanner {
             var s = 0
             if (wantedNumber != null && c.optString("number").trimStart('0') == wantedNumber) s += 2
             if (wantedTotal != null && c.optJSONObject("set")?.optInt("printedTotal") == wantedTotal) s += 1
+            // Setets namn står i rubriken (t.ex. "Obsidian Flames", "151").
+            val setName = norm(c.optJSONObject("set")?.optString("name") ?: "")
+            if (setName.length >= 3 && " $normText ".contains(" $setName ")) s += 1
             s
         }.take(8)
         // Rätt namn och rätt nummer = säker träff, inget behov att välja.
