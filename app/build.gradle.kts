@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Byggnumret från GitHub Actions blir en del av versionen, så att man ser vilken APK som är installerad.
+val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+
 android {
     namespace = "se.robin.pokemonskanner"
     compileSdk = 35
@@ -11,8 +14,8 @@ android {
         applicationId = "se.robin.pokemonskanner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = buildNumber
+        versionName = "0.4 (build $buildNumber)"
     }
 
     buildTypes {

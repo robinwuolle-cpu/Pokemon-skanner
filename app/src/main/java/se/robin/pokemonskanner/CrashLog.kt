@@ -23,6 +23,11 @@ object CrashLog {
     fun clear(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("last").apply()
 }
 
+/** Versionen som visas i appen, t.ex. "0.4 (build 10)". */
+fun appVersion(ctx: Context): String = try {
+    ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
+} catch (_: Exception) { "?" }
+
 class App : Application() {
     override fun onCreate() {
         super.onCreate()

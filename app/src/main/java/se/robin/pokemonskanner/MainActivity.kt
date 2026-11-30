@@ -62,6 +62,9 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "Pokémon-skanner"; textSize = 26f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.BLACK)
         })
+        root.addView(TextView(this).apply {
+            text = "Version ${appVersion(this@MainActivity)} · gratis, ingen nyckel behövs"; textSize = 13f; setTextColor(Color.GRAY)
+        })
         root.addView(body("En Pokéboll ligger ovanpå andra appar. Tryck på den och sedan Skanna, så läser appen kortnumren på skärmen (t.ex. 025/198) och visar vad korten är värda i kronor (Cardmarket-pris). Helt gratis – inget konto eller nyckel behövs."))
 
         root.addView(heading("1. Pokémon TCG API-nyckel (valfri)"))

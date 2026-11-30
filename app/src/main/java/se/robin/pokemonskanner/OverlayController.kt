@@ -380,7 +380,7 @@ class OverlayController(
 
     private fun showMessage(msg: String) {
         val c = card()
-        c.addView(text("Pokémon-skanner", 16f, true))
+        c.addView(text("Pokémon-skanner · v${appVersion(ctx)}", 16f, true))
         c.addView(text(msg).apply { setPadding(0, dp(6), 0, 0) })
         c.addView(buttonRow("Stäng" to { removePanel() }, "Skanna igen" to { scan() }))
         setPanel(c)
@@ -393,7 +393,7 @@ class OverlayController(
 
     private fun showMenu() {
         val c = card()
-        c.addView(text("Pokémon-skanner", 16f, true))
+        c.addView(text("Pokémon-skanner · v${appVersion(ctx)}", 16f, true))
         c.addView(text("Öppna en annons eller bild med kort och tryck Skanna.", 13f, color = Color.GRAY))
         c.addView(Button(ctx).apply {
             text = "Skanna skärmen"

@@ -10,7 +10,7 @@ kort och totalt – direkt ovanpå annonsen.
 
 ## Installera på Samsung Galaxy S25
 
-1. Ladda ner `pokemon-skanner.apk` till telefonen och öppna filen.
+1. Ladda ner den senaste `pokemon-skanner-build-N.apk` under Releases till telefonen och öppna filen.
 2. Samsung frågar om du vill tillåta installation från den här källan (t.ex.
    Mina filer eller Chrome): tryck **Inställningar → Tillåt från denna källa**,
    gå tillbaka och tryck **Installera**. Om *Automatisk blockering* (Auto Blocker)
