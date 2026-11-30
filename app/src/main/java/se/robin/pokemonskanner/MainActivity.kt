@@ -121,6 +121,24 @@ class MainActivity : Activity() {
 
         root.addView(body("\nPriserna är Cardmarkets trendpris omräknat till kronor och justerat för skick. Står skicket inte i annonsen används Near Mint-pris. Allt är gratis: textigenkänningen sker i telefonen och priserna kommer från pokemontcg.io.").apply { textSize = 12f })
 
+        CrashLog.last(this)?.let { err ->
+            root.addView(heading("Senaste fel"))
+            root.addView(body("Om bollen försvann eller appen kraschade står felet här. Tryck Kopiera och klistra in det i chatten.").apply { textSize = 12f })
+            root.addView(TextView(this).apply {
+                text = err; textSize = 10f; setTextIsSelectable(true); setTextColor(Color.DKGRAY)
+                typeface = Typeface.MONOSPACE
+            })
+            root.addView(Button(this).apply {
+                text = "Kopiera fel"
+                setOnClickListener {
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)!!
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("fel", err))
+                    toast("Kopierat")
+                }
+            })
+            root.addView(Button(this).apply { text = "Rensa fel"; setOnClickListener { CrashLog.clear(this@MainActivity); recreate() } })
+        }
+
         return ScrollView(this).apply { addView(root); setBackgroundColor(Color.WHITE); isFillViewport = true }
     }
 

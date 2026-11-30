@@ -79,6 +79,7 @@ class OverlayController(
     fun show() { if (bubble == null) addBubble() }
 
     fun hide() {
+        wantVisible = false
         removePanel()
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         bubble = null
@@ -88,8 +89,9 @@ class OverlayController(
     fun onConfigurationChanged() {
         val p = bubbleParams ?: return
         val b = bubble ?: return
+        if (dockSide == 1 || savedDock == 1) p.x = screenSize(wm).first - p.width
         clampBubble(p)
-        try { wm.updateViewLayout(b, p) } catch (_: Exception) {}
+        try { if (b.isAttachedToWindow) wm.updateViewLayout(b, p) } catch (_: Exception) {}
     }
 
     // ---------- Bubblan ----------
@@ -101,10 +103,12 @@ class OverlayController(
     @SuppressLint("ClickableViewAccessibility")
     private fun addBubble() {
         val size = dp(60)
-        val view = PokeballView(ctx).apply { elevation = dp(6).toFloat() }
+        val view = PokeballView(ctx)
         val params = WindowManager.LayoutParams(
             size, size, overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            // Fönstret hålls alltid helt inom skärmen; "gömd mot kanten" görs genom att
+            // bara rita bollen förskjuten (fungerar likadant på Samsung och Xiaomi).
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -112,6 +116,8 @@ class OverlayController(
             y = settings.bubbleY
         }
         clampBubble(params)
+        dockSide = sideFor(params)
+        applyDock(view)
 
         val slop = ViewConfiguration.get(ctx).scaledTouchSlop
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
@@ -119,68 +125,108 @@ class OverlayController(
         val longPress = Runnable { if (!dragging) onBubbleTap() }
 
         view.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY; startX = params.x; startY = params.y
-                    dragging = false; downTime = System.currentTimeMillis()
-                    main.postDelayed(longPress, 600)
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) { dragging = true; main.removeCallbacks(longPress) }
-                    if (dragging) {
-                        params.x = startX + dx.toInt(); params.y = startY + dy.toInt()
-                        clampBubble(params)
-                        wm.updateViewLayout(view, params)
+            try {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.rawX; downY = e.rawY; startX = params.x; startY = params.y
+                        dragging = false; downTime = System.currentTimeMillis()
+                        main.postDelayed(longPress, 600)
                     }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    main.removeCallbacks(longPress)
-                    if (dragging) {
-                        dockedX = null
-                        snapToEdge(params); wm.updateViewLayout(view, params)
-                        settings.bubbleX = params.x; settings.bubbleY = params.y
-                    } else if (System.currentTimeMillis() - downTime < 600) {
-                        onBubbleTap()
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = e.rawX - downX; val dy = e.rawY - downY
+                        if (!dragging && (abs(dx) > slop || abs(dy) > slop)) {
+                            dragging = true
+                            main.removeCallbacks(longPress)
+                            savedDock = 0
+                            dockSide = 0
+                            applyDock(view)
+                        }
+                        if (dragging) {
+                            params.x = startX + dx.toInt(); params.y = startY + dy.toInt()
+                            clampBubble(params)
+                            updateBubble()
+                        }
                     }
-                    true
+                    MotionEvent.ACTION_UP -> {
+                        main.removeCallbacks(longPress)
+                        if (dragging) {
+                            dockSide = sideFor(params)
+                            if (dockSide != 0) params.x = if (dockSide < 0) 0 else screenSize(wm).first - params.width
+                            applyDock(view)
+                            updateBubble()
+                            settings.bubbleX = params.x; settings.bubbleY = params.y
+                        } else if (System.currentTimeMillis() - downTime < 600) {
+                            onBubbleTap()
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        main.removeCallbacks(longPress)
+                        if (dragging) { clampBubble(params); updateBubble() }
+                    }
                 }
-                MotionEvent.ACTION_CANCEL -> { main.removeCallbacks(longPress); true }
-                else -> false
+            } catch (ex: Exception) {
+                CrashLog.save(ctx, ex)
             }
+            true
         }
+        // Om systemet tar bort bollens fönster (t.ex. MIUI) läggs den tillbaka.
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) {
+                if (bubble === v && wantVisible) main.postDelayed({
+                    if (bubble === v && wantVisible && !v.isAttachedToWindow) {
+                        try { wm.addView(v, params) } catch (ex: Exception) { CrashLog.save(ctx, ex) }
+                    }
+                }, 300)
+            }
+        })
+        wantVisible = true
         wm.addView(view, params)
         bubble = view
         bubbleParams = params
     }
 
-    /** Hur stor del av bollen som göms bakom kanten när den läggs mot en sida. */
-    private val hiddenPart = 0.6
+    /** false när bollen stängs med flit (så att den inte läggs tillbaka). */
+    private var wantVisible = false
 
-    /** Bollen får flyttas fritt, och som mest gömmas till 60 % bakom vänster/höger kant. */
+    private fun updateBubble() {
+        val b = bubble ?: return
+        val p = bubbleParams ?: return
+        try { if (b.isAttachedToWindow) wm.updateViewLayout(b, p) } catch (ex: Exception) { CrashLog.save(ctx, ex) }
+    }
+
+    /** Hur stor del av bollen som göms bakom kanten när den läggs mot en sida. */
+    private val hiddenPart = 0.6f
+
+    /** -1 = gömd mot vänster kant, 1 = mot höger kant, 0 = fri. */
+    private var dockSide = 0
+
+    /** Fönstret hålls alltid helt inom skärmen. */
     fun clampBubble(p: WindowManager.LayoutParams) {
         val (w, h) = screenSize(wm)
-        val hide = (p.width * hiddenPart).toInt()
-        p.x = p.x.coerceIn(-hide, max(-hide, w - p.width + hide))
+        p.x = p.x.coerceIn(0, max(0, w - p.width))
         p.y = p.y.coerceIn(0, max(0, h - p.height))
     }
 
-    /**
-     * Släpps bollen nära vänster eller höger kant glider den in så att ungefär
-     * 60 % döljs bakom kanten. Annars stannar den exakt där man släppte den.
-     */
-    private fun snapToEdge(p: WindowManager.LayoutParams) {
+    /** Släpps bollen nära vänster eller höger kant göms ungefär 60 % av den bakom kanten. */
+    private fun sideFor(p: WindowManager.LayoutParams): Int {
         val (w, _) = screenSize(wm)
-        val hide = (p.width * hiddenPart).toInt()
         val zone = p.width / 2
-        if (p.x < zone) p.x = -hide
-        else if (p.x + p.width > w - zone) p.x = w - p.width + hide
+        return when {
+            p.x < zone -> -1
+            p.x + p.width > w - zone -> 1
+            else -> 0
+        }
     }
 
-    /** Var bollen låg gömd mot kanten innan den gled ut (null = inte gömd). */
-    private var dockedX: Int? = null
+    private fun applyDock(v: View? = bubble) {
+        v ?: return
+        val size = bubbleParams?.width ?: dp(60)
+        v.animate().translationX(dockSide * size * hiddenPart).setDuration(150).start()
+    }
+
+    /** Var bollen låg gömd innan den gled ut för menyn (0 = inte gömd). */
+    private var savedDock = 0
 
     /** Tryck på bollen: den glider ut från kanten och skannermenyn visas. */
     private fun onBubbleTap() {
@@ -188,27 +234,20 @@ class OverlayController(
         if (panel != null) { removePanel(); return }
         // Trycket på bollen stängde nyss panelen (räknades som tryck utanför) – öppna inte igen.
         if (System.currentTimeMillis() - outsideDismissAt < 700) return
-        val p = bubbleParams
-        val b = bubble
-        if (p != null && b != null) {
-            val (w, _) = screenSize(wm)
-            if (p.x < 0 || p.x + p.width > w) {
-                dockedX = p.x
-                p.x = if (p.x < 0) 0 else w - p.width
-                wm.updateViewLayout(b, p)
-            }
+        if (dockSide != 0) {
+            savedDock = dockSide
+            dockSide = 0
+            applyDock()
         }
         showMenu()
     }
 
     /** När menyn/resultatet stängs går bollen tillbaka in mot kanten. */
     private fun redock() {
-        val x = dockedX ?: return
-        dockedX = null
-        val p = bubbleParams ?: return
-        val b = bubble ?: return
-        p.x = x
-        try { wm.updateViewLayout(b, p) } catch (_: Exception) {}
+        if (savedDock == 0) return
+        dockSide = savedDock
+        savedDock = 0
+        applyDock()
     }
 
     // ---------- Skanning ----------

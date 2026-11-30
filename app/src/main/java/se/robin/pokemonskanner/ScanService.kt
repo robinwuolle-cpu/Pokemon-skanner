@@ -174,6 +174,7 @@ class ScanService : Service(), ScreenSource {
         val cb = object : MediaProjection.Callback() {
             // Användaren stoppade delningen (t.ex. via statusfältet).
             override fun onStop() {
+                CrashLog.save(this@ScanService, IllegalStateException("Skärminspelningen stoppades av systemet (t.ex. när skärmen låstes) – bollen stängdes."))
                 main.post { stopEverything() }
             }
         }
