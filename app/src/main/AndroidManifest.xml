@@ -2,18 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
-        <!-- Kameran som Google Lens. Tar också emot bilder som delas till appen. -->
+        <!-- Startsidan: två inställningar för Pokébollen, historik och fel. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -25,35 +23,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter android:label="Värdera Pokémon-kort">
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-            </intent-filter>
-            <intent-filter android:label="Värdera Pokémon-kort">
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-            </intent-filter>
         </activity>
 
-        <!-- Ringa in och sök: öppnas av assistenten (sidoknappen) eller av en delad annonslänk. -->
-        <activity
-            android:name=".ScreenSearchActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTask"
-            android:taskAffinity="se.robin.pokemonskanner.search"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter android:label="Värdera Pokémon-kort">
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
-        </activity>
-
-        <!-- Appen som digital assistent (samma väg som Gemini / Ringa in och sök). -->
+        <!-- Appen som digital assistent (ger Pokébollen skärmbild och skärmtext, samma väg som Gemini). -->
         <service
             android:name=".AssistService"
             android:exported="true"

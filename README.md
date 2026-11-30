@@ -17,52 +17,29 @@ ingen skärminspelning, ingen tillgänglighetstjänst och inget som ligger ovanp
    **Xiaomi:** tillåt installation från okända källor när du blir tillfrågad.
 4. Öppna appen och tryck **Tillåt** när den frågar om kameran. Klart.
 
-## Pokébollen – tryck så läses hela sidan
+## Pokébollen
 
-En Pokéboll ligger ovanpå Vinted, Tradera, Blocket eller webbläsaren. **Tryck på den** så läser appen hela
-sidan du tittar på (skärmbild + all text på skärmen) och visar korten med pris. Dra bollen vart du vill;
-nära kanten glider den in till hälften. Appen visar två röda steg första gången:
+En Pokéboll ligger ovanpå Vinted, Tradera, Blocket eller webbläsaren. **Tryck på den** så:
 
-1. Välj Pokémon-skanner som **digital assistent** (ger bollen rätt att läsa skärmen, samma väg som Gemini).
-2. Tillåt **Visa över andra appar** (så syns bollen). Xiaomi: slå också på *Visa popup-fönster när appen körs i bakgrunden*.
+1. tar Android en skärmbild och läser texten på skärmen,
+2. letar appen upp kortets **namn och nummer** (t.ex. `Maushold 146/128`) med textigenkänning i telefonen,
+3. slår upp kortet i TCGdex (och pokemontcg.io som reserv),
+4. hämtar priser från **Cardmarket**, **TCGplayer**, **PriceCharting** och **sålda eBay-annonser**,
+5. och visar en ruta med **ungefärligt värde** (mittenvärdet av källorna) och priset från varje källa.
 
-Bollen bor i assistenttjänsten som Android själv håller igång, så den stängs inte av batterisparläget.
-Den kan gömmas under ⓘ.
+Syns bara namnet får du välja rätt version i en lista. Står annonsens pris på skärmen jämförs det med värdet
+(fynd / rimligt / för dyrt). Tryck utanför rutan för att stänga den.
 
-## Sök på skärmen (som "Ringa in och sök")
+Dra bollen vart du vill; vid kanten glider den in till hälften. Bollen bor i assistenttjänsten som Android själv
+håller igång, så den stängs inte av batterisparläget.
 
-Gör appen till telefonens **digitala assistent** en gång: tryck på den röda rutan i appen →
-**Öppna inställningar** → *Digital assistent-app* → **Pokémon-skanner**, och slå på
-*Analysera text på skärmen* och *Använd skärmbild*. (Samsung: Inställningar → Appar → Välj standardappar.
-Kolla också att sidoknappens *Håll intryckt* är satt på digital assistent.)
+### Första gången (två steg i appen)
 
-Sedan: när du tittar på en annons i Vinted, Tradera, Blocket eller webbläsaren, **håll in sidoknappen**
-(eller svep in från ett nedre hörn). Skärmen fryses och appen söker direkt på det som syns. **Ringa in
-kortet med fingret** för att söka bara på det. Det är Androids officiella assistent-funktion – samma som
-Gemini använder – så ingen skärminspelning eller tillgänglighetstjänst behövs. Du kan byta tillbaka till
-Gemini när du vill.
+1. Välj Pokémon-skanner som **digital assistent-app** – Androids officiella sätt att låta en app läsa skärmen
+   (samma som Gemini använder). Ingen skärminspelning eller tillgänglighetstjänst.
+2. Tillåt **Visa över andra appar** så syns bollen. Xiaomi: slå också på *Visa popup-fönster när appen körs i bakgrunden*.
 
-Du kan också **dela en annonslänk** eller hålla fingret på en bild → **Dela → Pokémon-skanner**.
-
-Korten slås upp i **TCGdex** (gratis, får nya set snabbt, Cardmarket-priser) och i pokemontcg.io som reserv.
-Syns inte numret känns kortet igen på namnet och du får välja rätt version.
-
-## Kameraläge
-
-- **Rikta kameran mot kortet.** Håll det inom ramen så att numret längst ner syns. Priset dyker upp av sig självt.
-- **Pokébollen** (knappen i mitten) läser bilden noggrant, och känner då igen kortet på namnet också
-  om numret inte går att läsa. Du får då välja rätt kort i en lista.
-- **Nyp** för att zooma, **⚡** tänder ficklampan.
-- **Bild** väljer bilder från galleriet. Du kan också **dela** en bild till appen: i Vinted, Tradera,
-  Blocket m.fl. – spara annonsbilden eller ta en skärmdump och tryck **Dela → Pokémon-skanner**.
-- Tryck på ett kort i resultatet för att öppna det på Cardmarket. **ⓘ** visar version och senaste fel.
-
-### Fynd eller för dyrt?
-Skriv annonsens pris inklusive frakt i resultatet (läses det av i en skärmdump fylls det i automatiskt):
-
-- **Fynd!** – priset är minst 15 % under värdet
-- **Rimligt pris** – inom ±15 % av värdet
-- **För dyrt** – mer än 15 % över värdet
+Att hålla in sidoknappen (om den är satt på digital assistent) gör samma sak som att trycka på bollen.
 
 ### Prishistorik
 Varje skanning sparas i en databas i telefonen. Under **Historik** finns en tabell
