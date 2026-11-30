@@ -30,14 +30,17 @@ kort och totalt – direkt ovanpå annonsen.
 
 ## Komma igång
 
-1. Installera och öppna appen. Ingen nyckel behövs.
-2. Slå på Pokébollen (tillgänglighetstjänst – ingen fråga om skärminspelning):
-   - **Samsung:** tryck **Öppna Tillgänglighet** i appen → *Installerade appar* → **Pokémon-skanner (Pokébollen)** → slå på → **Tillåt**.
-   - **Xiaomi (HyperOS/MIUI):** Inställningar → *Ytterligare inställningar* → *Tillgänglighet* → *Nedladdade appar* → **Pokémon-skanner** → slå på.
-   - Är reglaget grått eller står det *Begränsad inställning*? Det är Androids skydd för appar som inte kommer från Play Butik.
-     Tryck **Öppna appinfo** i appen → **⋮** uppe till höger → **Tillåt begränsade inställningar**, och försök igen.
-3. Öppna Tradera, Blocket, Vinted, Facebook eller vad du vill. Tryck på Pokébollen och sedan **Skanna skärmen**.
-   Efter några sekunder visas korten och värdet. Tryck på ett kort för att öppna det på Cardmarket.
+Öppna appen efter installationen. En guide visar ett steg i taget med en stor knapp som öppnar rätt
+inställningssida, och går själv vidare när du kommer tillbaka.
+
+1. **Slå på Pokébollen** (tillgänglighetstjänst – ingen fråga om skärminspelning). Slå på Pokémon-skanner och tryck **Tillåt**.
+   Är reglaget grått (*Begränsad inställning*)? Tryck **Öppna appinfo** i guiden → **⋮** → **Tillåt begränsade inställningar**.
+2. Klart! Bollen ligger kvar och startar själv efter omstart.
+
+Går tillgänglighetstjänsten inte att slå på finns **Använd skärminspelning i stället**. Då guidar appen genom
+*Visa över andra appar*, Xiaomis popup-behörigheter (bara på Xiaomi) och skärminspelningen.
+
+**Använda:** öppna en annons, tryck på Pokébollen och sedan **Skanna skärmen**. Tryck på ett kort för att öppna det på Cardmarket.
 
 - **Dra** Pokébollen vart du vill. Släpper du den nära vänster eller höger kant glider den in så att ungefär 60 % göms bakom kanten. Trycker du på den glider den ut och skannermenyn visas. När du stänger menyn eller resultatet går den tillbaka in mot kanten.
 - I menyn finns också **Senaste resultat**, **Historik** och **Stäng av**.
@@ -66,15 +69,9 @@ med ett kort per rad: senaste värde, ändring sedan förra skanningen, Cardmark
 marknadspriset stiger eller sjunker. Tryck på ett kort för att se alla skanningar av det. Längre ner finns
 **Skannade annonser** med annonspris, kortens värde och skillnaden i kronor.
 
-### Reserv: skärminspelning
-Går tillgänglighetstjänsten inte att slå på kan du starta bollen med **Starta med skärminspelning** i appen.
-Den kräver behörigheten *Visa över andra appar* (på Xiaomi även *Visa popup-fönster*) och att du godkänner
-skärminspelning (välj **Hela skärmen**) varje gång bollen startas.
-
 ## Kostnad
 
-Gratis. Pokémon TCG API fungerar utan nyckel; vill du göra väldigt många uppslag per dag kan du lägga in en
-gratis nyckel från <https://dev.pokemontcg.io> i appen.
+Gratis. Inget konto, ingen nyckel.
 
 ## Bygga själv
 

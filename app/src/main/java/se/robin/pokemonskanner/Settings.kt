@@ -6,10 +6,6 @@ import se.robin.pokemonskanner.core.PriceLookup
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    var tcgApiKey: String
-        get() = prefs.getString("tcgApiKey", "") ?: ""
-        set(v) = prefs.edit().putString("tcgApiKey", v.trim()).apply()
-
     var bubbleX: Int
         get() = prefs.getInt("bubbleX", 0)
         set(v) = prefs.edit().putInt("bubbleX", v).apply()

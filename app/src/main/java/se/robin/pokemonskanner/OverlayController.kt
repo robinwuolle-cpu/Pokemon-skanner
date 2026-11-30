@@ -291,7 +291,7 @@ class OverlayController(
         val ocr = cap.jpegBase64?.let { try { TextOcr.recognize(it) } catch (ex: Exception) { CrashLog.save(ctx, ex); emptyList() } } ?: emptyList()
         main.post { showStatus("Slår upp korten…") }
         val rates = settings.rates()
-        val r = FreeScanner.scan(cap.screenText, ocr, settings.tcgApiKey, rates)
+        val r = FreeScanner.scan(cap.screenText, ocr, "", rates)
         finish(r.cards, r.notes, r.listing, rates, r.alternatives)
     }
 
