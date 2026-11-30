@@ -17,10 +17,21 @@ data class FoundCard(
     val notes: String,
 )
 
+/** Priset i annonsen som skannades (om det fanns ett). */
+data class ListingPrice(
+    val amount: Double,
+    val currency: String,
+    /** t.ex. "utropspris", "nuvarande bud", "köp nu", "fast pris". */
+    val type: String,
+    val shipping: Double?,
+    val title: String,
+)
+
 data class ScanResult(
     val cards: List<FoundCard>,
     val lotNotes: String,
     val model: String,
+    val listing: ListingPrice? = null,
 )
 
 /** Pris för ett kort efter uppslag. */

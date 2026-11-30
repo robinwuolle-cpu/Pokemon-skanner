@@ -46,10 +46,19 @@ Appen läser texten som syns på skärmen (rubrik, beskrivning, kortnamn och num
 tillgänglighetstjänsten. Båda skickas till Claude, så att den ser korten och kan läsa nummer och set exakt ur
 annonstexten. Ingenting läses eller skickas förrän du själv trycker **Skanna skärmen**.
 
+### Fynd eller för dyrt?
+Visar skärmen en annons läser Claude också av priset (nuvarande bud, köp nu, utropspris eller fast pris, plus
+frakt om den syns). Panelen jämför priset inklusive frakt med kortens sammanlagda värde:
+
+- **Fynd!** – priset är minst 15 % under värdet
+- **Rimligt pris** – inom ±15 % av värdet
+- **För dyrt** – mer än 15 % över värdet
+
 ### Prishistorik
 Varje skanning sparas i en databas i telefonen. Under **Historik** (i bollens meny eller i appen) finns en tabell
 med ett kort per rad: senaste värde, ändring sedan förra skanningen, Cardmarkets 7- och 30-dagarssnitt och om
-marknadspriset stiger eller sjunker. Tryck på ett kort för att se alla skanningar av det.
+marknadspriset stiger eller sjunker. Tryck på ett kort för att se alla skanningar av det. Längre ner finns
+**Skannade annonser** med annonspris, kortens värde och skillnaden i kronor.
 
 ### Reserv: skärminspelning
 Går tillgänglighetstjänsten inte att slå på kan du starta bollen med **Starta med skärminspelning** i appen.

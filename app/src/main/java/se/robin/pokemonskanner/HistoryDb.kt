@@ -26,6 +26,12 @@ data class HistoryRow(
     val url: String?,
 )
 
+/** En skannad annons med pris och kortens sammanlagda värde. */
+data class ListingRow(
+    val time: Long, val title: String, val type: String,
+    val priceSek: Double, val shippingSek: Double?, val valueSek: Double,
+)
+
 /** Sammanställning per kort för översiktstabellen. */
 data class CardSummary(
     val latest: HistoryRow,
@@ -35,7 +41,7 @@ data class CardSummary(
 )
 
 /** Lokal databas (SQLite) med alla skanningar. Ligger bara i telefonen. */
-class HistoryDb(context: Context) : SQLiteOpenHelper(context, "historik.db", null, 1) {
+class HistoryDb(context: Context) : SQLiteOpenHelper(context, "historik.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -48,9 +54,43 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "historik.db", nul
                 sek_per_eur REAL, source TEXT, url TEXT)"""
         )
         db.execSQL("CREATE INDEX idx_scans_key ON scans(card_key, time)")
+        createListings(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    private fun createListings(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS listings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                time INTEGER NOT NULL, title TEXT, price_type TEXT,
+                price_sek REAL, shipping_sek REAL, value_sek REAL)"""
+        )
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createListings(db)
+    }
+
+    fun saveListing(time: Long, title: String, type: String, priceSek: Double, shippingSek: Double?, valueSek: Double) {
+        writableDatabase.insert("listings", null, ContentValues().apply {
+            put("time", time); put("title", title); put("price_type", type)
+            put("price_sek", priceSek); shippingSek?.let { put("shipping_sek", it) }; put("value_sek", valueSek)
+        })
+    }
+
+    fun listings(): List<ListingRow> =
+        readableDatabase.rawQuery("SELECT * FROM listings ORDER BY time DESC LIMIT 200", null).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    fun d(col: String) = c.getColumnIndexOrThrow(col).let { if (c.isNull(it)) null else c.getDouble(it) }
+                    add(ListingRow(
+                        time = c.getLong(c.getColumnIndexOrThrow("time")),
+                        title = c.getString(c.getColumnIndexOrThrow("title")) ?: "",
+                        type = c.getString(c.getColumnIndexOrThrow("price_type")) ?: "",
+                        priceSek = d("price_sek") ?: 0.0, shippingSek = d("shipping_sek"), valueSek = d("value_sek") ?: 0.0,
+                    ))
+                }
+            }
+        }
 
     fun saveScan(cards: List<PricedCard>, time: Long = System.currentTimeMillis()) {
         val db = writableDatabase
@@ -116,5 +156,8 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "historik.db", nul
     fun scanCount(): Int =
         readableDatabase.rawQuery("SELECT COUNT(DISTINCT time) FROM scans", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
-    fun clear() { writableDatabase.delete("scans", null, null) }
+    fun clear() {
+        writableDatabase.delete("scans", null, null)
+        writableDatabase.delete("listings", null, null)
+    }
 }

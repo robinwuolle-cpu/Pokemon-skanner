@@ -22,6 +22,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import se.robin.pokemonskanner.core.ClaudeClient
+import se.robin.pokemonskanner.core.ListingPrice
 import se.robin.pokemonskanner.core.PriceLookup
 import se.robin.pokemonskanner.core.PricedCard
 import java.text.NumberFormat
@@ -242,15 +243,21 @@ class OverlayController(
         try {
             val result = ClaudeClient.identifyCards(settings.apiKey, settings.model, cap.jpegBase64, cap.screenText)
             if (result.cards.isEmpty()) {
-                main.post { busy = false; showResults(emptyList(), result.lotNotes) }
+                main.post { busy = false; showResults(emptyList(), result.lotNotes, null) }
                 return
             }
             main.post { showStatus("Hittade ${result.cards.size} kort. Hämtar priser…") }
             val rates = settings.rates()
             val priced = result.cards.map { PriceLookup.price(it, settings.tcgApiKey, rates) }
+            val listing = result.listing?.let { l -> PriceLookup.listingSek(l, rates)?.let { (price, ship) -> Listing(l, price, ship) } }
             // Spara i prishistoriken.
-            try { HistoryDb(ctx).saveScan(priced) } catch (_: Exception) {}
-            main.post { busy = false; showResults(priced, result.lotNotes) }
+            try {
+                val db = HistoryDb(ctx)
+                val time = System.currentTimeMillis()
+                db.saveScan(priced, time)
+                listing?.let { db.saveListing(time, it.source.title, it.source.type, it.priceSek, it.shippingSek, priced.sumOf { p -> (p.valueSek ?: 0.0) * p.card.quantity }) }
+            } catch (_: Exception) {}
+            main.post { busy = false; showResults(priced, result.lotNotes, listing) }
         } catch (e: Exception) {
             main.post { busy = false; showMessage(e.message ?: "Något gick fel.") }
         }
@@ -358,7 +365,23 @@ class OverlayController(
         setPanel(c)
     }
 
-    private fun showResults(cards: List<PricedCard>, lotNotes: String) {
+    /** Annonsens pris omräknat till kronor. */
+    class Listing(val source: ListingPrice, val priceSek: Double, val shippingSek: Double?)
+
+    /** Jämför annonsens pris med kortens värde: (rubrik, färg). */
+    private fun dealVerdict(priceSek: Double, value: Double): Pair<String, Int> {
+        val diff = value - priceSek
+        val pct = if (value > 0) diff / value * 100 else 0.0
+        val amount = "${sek.format(kotlin.math.abs(diff))} kr"
+        return when {
+            value <= 0 -> "Kunde inte värdera korten" to Color.GRAY
+            priceSek <= value * 0.85 -> "Fynd! $amount under värdet (${"%.0f".format(Locale("sv", "SE"), pct)} %)" to Color.rgb(0, 140, 60)
+            priceSek <= value * 1.15 -> "Rimligt pris (${if (diff >= 0) "$amount under" else "$amount över"} värdet)" to Color.rgb(180, 120, 0)
+            else -> "För dyrt: $amount över värdet (+${"%.0f".format(Locale("sv", "SE"), -pct)} %)" to Color.rgb(200, 30, 40)
+        }
+    }
+
+    private fun showResults(cards: List<PricedCard>, lotNotes: String, listing: Listing?) {
         val c = card()
         val total = cards.sumOf { (it.valueSek ?: 0.0) * it.card.quantity }
         val count = cards.sumOf { it.card.quantity }
@@ -366,6 +389,19 @@ class OverlayController(
 
         c.addView(text(if (cards.isEmpty()) "Inga kort hittades" else "$count kort · ca ${sek.format(total)} kr", 19f, true))
         if (unknown > 0) c.addView(text("$unknown kort saknar pris och ingår inte i summan.", 12f, color = Color.GRAY))
+        if (listing != null && cards.isNotEmpty()) {
+            val withShip = listing.priceSek + (listing.shippingSek ?: 0.0)
+            val type = listing.source.type.ifBlank { "pris" }
+            val ship = listing.shippingSek?.let { " + frakt ${sek.format(it)} kr" } ?: ""
+            c.addView(text("Annons: ${sek.format(listing.priceSek)} kr ($type)$ship", 14f).apply { setPadding(0, dp(6), 0, 0) })
+            val (verdict, color) = dealVerdict(withShip, total)
+            c.addView(TextView(ctx).apply {
+                text = verdict; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(color) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+            if (type.contains("bud", true)) c.addView(text("Budet kan stiga innan auktionen slutar.", 11f, color = Color.GRAY))
+        }
 
         val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         cards.forEach { list.addView(cardRow(it)) }

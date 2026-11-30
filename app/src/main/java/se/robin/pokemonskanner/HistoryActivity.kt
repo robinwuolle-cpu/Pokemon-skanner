@@ -138,6 +138,33 @@ class HistoryActivity : Activity() {
         }
         root.addView(HorizontalScrollView(this).apply { addView(table) })
 
+        val listings = db.listings()
+        if (listings.isNotEmpty()) {
+            root.addView(tv("Skannade annonser", 18f, true).apply { setPadding(0, dp(24), 0, dp(4)) })
+            root.addView(tv("Annonsens pris (inkl. frakt) jämfört med kortens värde när du skannade.", 12f, color = Color.GRAY))
+            val lt = TableLayout(this).apply { setColumnShrinkable(1, true); setPadding(0, dp(8), 0, 0) }
+            lt.addView(header("Datum", "Annons", "Pris", "Värde", "Skillnad"))
+            listings.forEachIndexed { i, l ->
+                val price = l.priceSek + (l.shippingSek ?: 0.0)
+                val diff = l.valueSek - price
+                val color = when {
+                    l.valueSek <= 0 -> Color.GRAY
+                    price <= l.valueSek * 0.85 -> Color.rgb(0, 140, 60)
+                    price <= l.valueSek * 1.15 -> Color.rgb(180, 120, 0)
+                    else -> Color.rgb(200, 30, 40)
+                }
+                lt.addView(TableRow(this).apply {
+                    if (i % 2 == 1) setBackgroundColor(Color.rgb(250, 250, 250))
+                    addView(cell(shortDate.format(Date(l.time)), end = false))
+                    addView(cell(l.title.ifBlank { "(utan rubrik)" } + if (l.type.isNotBlank()) " · ${l.type}" else "", end = false).apply { maxWidth = dp(200) })
+                    addView(cell(sek(price)))
+                    addView(cell(sek(l.valueSek)))
+                    addView(cell((if (diff >= 0) "+" else "−") + sek(kotlin.math.abs(diff)), bold = true, color = color))
+                })
+            }
+            root.addView(HorizontalScrollView(this).apply { addView(lt) })
+        }
+
         root.addView(Button(this).apply {
             text = "Rensa historik"
             setOnClickListener {

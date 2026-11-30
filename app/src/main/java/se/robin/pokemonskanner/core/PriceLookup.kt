@@ -122,6 +122,17 @@ object PriceLookup {
 
     val FALLBACK_RATES = Rates(11.0, 1.08)
 
+    /** Annonsens pris (+ frakt) i SEK. null om valutan är okänd. */
+    fun listingSek(l: ListingPrice, rates: Rates): Pair<Double, Double?>? {
+        val factor = when (l.currency) {
+            "SEK", "KR", ":-" -> 1.0
+            "EUR", "€" -> rates.sekPerEur
+            "USD", "$" -> rates.sekPerEur / rates.usdPerEur
+            else -> return null
+        }
+        return l.amount * factor to l.shipping?.let { it * factor }
+    }
+
     fun price(wanted: FoundCard, tcgApiKey: String, rates: Rates): PricedCard {
         val factor = when {
             wanted.graded != null -> 1.0

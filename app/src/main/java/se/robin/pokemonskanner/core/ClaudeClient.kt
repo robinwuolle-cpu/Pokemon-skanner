@@ -26,6 +26,7 @@ Regler:
 - "estimated_value_eur" är din egen uppskattning av ett rimligt försäljningspris i EUR för kortet i det skick det verkar vara i (Cardmarket-nivå).
 - Ignorera appens egna knappar, menyer, statusfält och reklam som inte visar kort.
 - Om inga Pokémonkort syns: svara med en tom lista och förklara kort i "lot_notes".
+- Om skärmen visar en annons med ett pris: läs av priset i "listing". Ta helst nuvarande bud om det finns, annars köp nu-pris, utropspris eller fast pris. Ange frakt separat om den syns. Är det inte en annons eller syns inget pris: sätt "listing" till null.
 
 Svara ENBART med JSON, utan annan text, enligt detta format:
 {
@@ -46,7 +47,14 @@ Svara ENBART med JSON, utan annan text, enligt detta format:
       "notes": "kort kommentar på svenska"
     }
   ],
-  "lot_notes": "kommentar på svenska om det som syns som helhet, tom sträng om inget att säga"
+  "lot_notes": "kommentar på svenska om det som syns som helhet, tom sträng om inget att säga",
+  "listing": null eller {
+    "title": "annonsens rubrik",
+    "price": 0,
+    "currency": "SEK | EUR | USD | ...",
+    "price_type": "nuvarande bud | köp nu | utropspris | fast pris",
+    "shipping": null eller fraktkostnad i samma valuta
+  }
 }"""
 
     /**
@@ -143,6 +151,17 @@ Svara ENBART med JSON, utan annan text, enligt detta format:
                 notes = c.optString("notes"),
             )
         }
-        return ScanResult(cards, json.optString("lot_notes"), model)
+        val l = json.optJSONObject("listing")
+        val listing = l?.let {
+            val price = it.optDouble("price")
+            if (price.isNaN() || price <= 0) null else ListingPrice(
+                amount = price,
+                currency = it.optString("currency", "SEK").ifBlank { "SEK" }.uppercase(),
+                type = it.optString("price_type"),
+                shipping = it.optDouble("shipping").takeIf { s -> !s.isNaN() && s > 0 },
+                title = it.optString("title"),
+            )
+        }
+        return ScanResult(cards, json.optString("lot_notes"), model, listing)
     }
 }
