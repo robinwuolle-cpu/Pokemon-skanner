@@ -1,351 +1,592 @@
 package se.robin.pokemonskanner
 
 import android.Manifest
-import android.app.Activity
-import android.content.ComponentName
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.media.projection.MediaProjectionConfig
-import android.media.projection.MediaProjectionManager
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.media.ExifInterface
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings as AndroidSettings
+import android.util.Size
 import android.view.Gravity
+import android.view.ScaleGestureDetector
+import android.view.Surface
 import android.view.View
-import android.widget.Button
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import se.robin.pokemonskanner.core.FreeScanner
+import se.robin.pokemonskanner.core.OcrLine
+import se.robin.pokemonskanner.core.PricedCard
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * Startskärmen är en steg-för-steg-guide: ett steg i taget, en stor knapp som öppnar
- * rätt inställningssida, och appen går själv vidare när behörigheten är beviljad.
+ * Appen fungerar som Google Lens: kameran är igång direkt, och så fort kortnumret
+ * (t.ex. 146/128) syns i bilden letas kortet upp och priset visas längst ner.
+ * Man kan också trycka på Pokébollen för en noggrannare läsning, välja en bild
+ * från galleriet eller dela en bild hit från en annan app.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
-    private lateinit var settings: Settings
-    private val prefs by lazy { getSharedPreferences("setup", MODE_PRIVATE) }
+    private enum class Mode { LIVE, BUSY, RESULT }
+
     private val main = Handler(Looper.getMainLooper())
-    private var showSettings = false
+    private val mainExecutor = Executor { main.post(it) }
+    private val analysisExecutor = Executors.newSingleThreadExecutor()
+    private lateinit var ui: Ui
+    private lateinit var panel: ResultPanel
+    private lateinit var settings: Settings
 
-    private val isXiaomi = Build.MANUFACTURER.equals("Xiaomi", true) ||
-        Build.BRAND.equals("Redmi", true) || Build.BRAND.equals("POCO", true)
+    private lateinit var preview: PreviewView
+    private lateinit var frozen: ImageView
+    private lateinit var finder: FinderView
+    private lateinit var hint: TextView
+    private lateinit var sheet: LinearLayout
+    private lateinit var sheetContent: FrameLayout
+    private lateinit var permissionBox: LinearLayout
+    private lateinit var torchButton: TextView
 
-    /** true om användaren valt reservläget med skärminspelning. */
-    private var useProjection: Boolean
-        get() = prefs.getBoolean("useProjection", false)
-        set(v) = prefs.edit().putBoolean("useProjection", v).apply()
+    private var camera: Camera? = null
+    private var cameraStarting = false
+    private var analysis: ImageAnalysis? = null
+    private var torchOn = false
+    private var zoom = 0f
 
-    private var xiaomiPopupDone: Boolean
-        get() = prefs.getBoolean("xiaomiPopupDone", false)
-        set(v) = prefs.edit().putBoolean("xiaomiPopupDone", v).apply()
-
-    /** Kontrollera om användaren slagit på något medan guiden visas. */
-    private val poll = object : Runnable {
-        override fun run() {
-            val key = stateKey()
-            if (key != lastState) render()
-            main.postDelayed(this, 1000)
-        }
-    }
-    private var lastState = ""
+    @Volatile private var mode = Mode.LIVE
+    @Volatile private var latestFrame: Bitmap? = null
+    private var lastFrameAt = 0L
+    private var lastKey = ""
+    private var sameKeyFrames = 0
+    /** Nummer som nyss inte gav någon träff – slå inte upp dem igen direkt. */
+    private val recentlyFailed = HashMap<String, Long>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ui = Ui(this)
         settings = Settings(this)
+        panel = ResultPanel(ui, onRescan = { backToLive() }, onHistory = { openHistory() })
+        window.statusBarColor = Color.BLACK
+        setContentView(buildLayout())
+        if (!handleShare(intent)) startCameraOrAsk()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        analysisExecutor.shutdown()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (mode != Mode.LIVE) backToLive() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        analysis?.targetRotation = displayRotation()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun displayRotation(): Int = try { windowManager.defaultDisplay.rotation } catch (_: Exception) { Surface.ROTATION_0 }
+
+    private fun dp(v: Int) = ui.dp(v)
+
+    // ---------- Layout ----------
+
+    private fun buildLayout(): View {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val match = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+        preview = PreviewView(this)
+        root.addView(preview, match)
+        frozen = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+        }
+        root.addView(frozen, match)
+        finder = FinderView(this)
+        root.addView(finder, match)
+
+        // Nyp för att zooma in på kortnumret.
+        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                zoom = (zoom + (detector.scaleFactor - 1f) * 0.6f).coerceIn(0f, 1f)
+                try { camera?.cameraControl?.setLinearZoom(zoom) } catch (_: Exception) {}
+                return true
+            }
+        })
+        finder.setOnTouchListener { _, e -> scaleDetector.onTouchEvent(e); true }
+
+        // Överst: namn, ficklampa, info.
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(28), dp(8), dp(8))
+        }
+        top.addView(ui.text("Pokémon-skanner", 18f, true, Color.WHITE), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        torchButton = roundIcon("⚡") { toggleTorch() }
+        top.addView(torchButton)
+        top.addView(roundIcon("ⓘ") { showInfo() })
+        root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+        // Nederst: tips, galleri – Pokéboll – historik.
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(16), 0, dp(16), dp(28))
+        }
+        hint = ui.text("Rikta kameran mot kortet", 14f, false, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            background = ui.pill(Color.argb(150, 0, 0, 0), 18)
+        }
+        bottom.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        controls.addView(labeledIcon("🖼", "Bild") { pickImage() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val ball = PokeballView(this).apply {
+            contentDescription = "Skanna noggrant"
+            setOnClickListener { shutter() }
+        }
+        controls.addView(ball, LinearLayout.LayoutParams(dp(76), dp(76)))
+        controls.addView(labeledIcon("📈", "Historik") { openHistory() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bottom.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        // Resultatarket (som i Google Lens) glider upp nedifrån.
+        sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.WHITE)
+                val r = dp(22).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            elevation = dp(12).toFloat()
+            setPadding(dp(18), dp(8), dp(18), dp(18))
+            visibility = View.GONE
+            isClickable = true
+        }
+        sheet.addView(View(this).apply { background = ui.pill(Color.rgb(210, 210, 210), 3) },
+            LinearLayout.LayoutParams(dp(40), dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10) })
+        sheetContent = object : FrameLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxH = (resources.displayMetrics.heightPixels * 0.6).toInt()
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
+            }
+        }
+        sheet.addView(sheetContent)
+        root.addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        // Visas om kameran inte är tillåten.
+        permissionBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(32), dp(32), dp(32), dp(32))
+            visibility = View.GONE
+            isClickable = true
+            setBackgroundColor(Color.rgb(20, 20, 24))
+        }
+        permissionBox.addView(PokeballView(this), LinearLayout.LayoutParams(dp(96), dp(96)).apply { bottomMargin = dp(20) })
+        permissionBox.addView(ui.text("Rikta kameran mot ett Pokémon-kort så visas priset direkt – som Google Lens.", 17f, true, Color.WHITE).apply { gravity = Gravity.CENTER })
+        permissionBox.addView(ui.text("Appen behöver kameran för det. Bilderna lämnar aldrig telefonen; bara kortnumret slås upp.", 14f, false, Color.LTGRAY).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(20)) })
+        permissionBox.addView(ui.redButton("Tillåt kameran") { askCamera() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
+        permissionBox.addView(ui.flatButton("Välj en bild i stället") { pickImage() }.apply { setTextColor(Color.WHITE) })
+        root.addView(permissionBox, match)
+        return root
+    }
+
+    private fun roundIcon(label: String, onClick: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        background = ui.pill(Color.argb(120, 0, 0, 0), 22)
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(8) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun labeledIcon(icon: String, label: String, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        addView(TextView(this@MainActivity).apply {
+            text = icon; textSize = 22f; gravity = Gravity.CENTER
+            background = ui.pill(Color.argb(120, 0, 0, 0), 24)
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        addView(ui.text(label, 12f, false, Color.WHITE).apply { gravity = Gravity.CENTER })
+        setOnClickListener { onClick() }
+    }
+
+    // ---------- Kameran ----------
+
+    private fun hasCamera() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun startCameraOrAsk() {
+        if (hasCamera()) { permissionBox.visibility = View.GONE; startCamera() }
+        else { permissionBox.visibility = View.VISIBLE; askCamera() }
+    }
+
+    private var askedCamera = false
+
+    private fun askCamera() {
+        // Nekat för gott: öppna appens inställningar i stället för att fråga igen.
+        if (askedCamera && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+            try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+            return
+        }
+        askedCamera = true
+        requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
     }
 
     override fun onResume() {
         super.onResume()
-        render()
-        main.postDelayed(poll, 1000)
+        if (camera == null && hasCamera()) { permissionBox.visibility = View.GONE; startCamera() }
     }
 
-    override fun onPause() {
-        super.onPause()
-        main.removeCallbacks(poll)
-    }
-
-    @Deprecated("Activity-API")
-    override fun onBackPressed() {
-        if (showSettings) { showSettings = false; render() } else @Suppress("DEPRECATION") super.onBackPressed()
-    }
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    // ---------- Status ----------
-
-    private fun a11yEnabled(): Boolean {
-        if (ScanAccessibilityService.instance != null) return true
-        val enabled = AndroidSettings.Secure.getString(contentResolver, AndroidSettings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(this, ScanAccessibilityService::class.java)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
-    }
-
-    private fun overlayOk() = AndroidSettings.canDrawOverlays(this)
-
-    private fun stateKey() = "${a11yEnabled()}${overlayOk()}${ScanService.running}${useProjection}${xiaomiPopupDone}"
-
-    // ---------- UI-byggstenar ----------
-
-    private fun tv(t: String, size: Float = 15f, bold: Boolean = false, color: Int = Color.rgb(40, 40, 40)) =
-        TextView(this).apply {
-            text = t; textSize = size; setTextColor(color)
-            if (bold) setTypeface(typeface, Typeface.BOLD)
-            setLineSpacing(0f, 1.15f)
-        }
-
-    private fun bigButton(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label; textSize = 17f; isAllCaps = false; setTextColor(Color.WHITE)
-        background = GradientDrawable().apply { cornerRadius = dp(28).toFloat(); setColor(Color.rgb(228, 32, 40)) }
-        setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(56)).apply { topMargin = dp(20) }
-    }
-
-    private fun linkButton(label: String, onClick: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-        text = label; isAllCaps = false; textSize = 14f; setTextColor(Color.rgb(200, 25, 35))
-        setOnClickListener { onClick() }
-    }
-
-    private fun stepHeader(root: LinearLayout, step: Int, total: Int, title: String) {
-        root.addView(tv("Steg $step av $total", 13f, color = Color.GRAY))
-        root.addView(tv(title, 24f, true, Color.BLACK).apply { setPadding(0, dp(4), 0, dp(12)) })
-    }
-
-    private fun card(root: LinearLayout, text: String) {
-        root.addView(tv(text).apply {
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.rgb(246, 246, 246)) }
-        })
-    }
-
-    // ---------- Rendering ----------
-
-    private fun render() {
-        lastState = stateKey()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(36), dp(24), dp(32))
-        }
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(PokeballView(this@MainActivity), LinearLayout.LayoutParams(dp(36), dp(36)))
-            addView(tv("  Pokémon-skanner", 20f, true, Color.BLACK))
-        })
-        root.addView(tv("Version ${appVersion(this)}", 12f, color = Color.GRAY).apply { setPadding(0, dp(2), 0, dp(24)) })
-
-        when {
-            showSettings -> settingsPage(root)
-            useProjection -> projectionFlow(root)
-            !a11yEnabled() -> a11yStep(root)
-            else -> donePage(root, "Pokébollen ligger nu på skärmen och startar av sig själv även efter omstart.")
-        }
-        setContentView(ScrollView(this).apply { addView(root); setBackgroundColor(Color.WHITE); isFillViewport = true })
-    }
-
-    /** Huvudvägen: tillgänglighetstjänsten (ingen fråga om skärminspelning). */
-    private fun a11yStep(root: LinearLayout) {
-        stepHeader(root, 1, 1, "Slå på Pokébollen")
-        card(root, "Tryck på knappen. Slå sedan på Pokémon-skanner och tryck Tillåt.\n\nKom sedan tillbaka hit, så går appen vidare av sig själv.")
-        root.addView(bigButton("Öppna inställningen") { openA11ySettings() })
-
-        if (Build.VERSION.SDK_INT >= 33) {
-            root.addView(tv("\nÄr reglaget grått eller står det \"Begränsad inställning\"?", 15f, true))
-            root.addView(tv(
-                "Android skyddar appar som inte kommer från Play Butik. Tryck på knappen nedan, sedan ⋮ uppe till höger → " +
-                    "\"Tillåt begränsade inställningar\". Gå tillbaka och försök igen.", 14f, color = Color.DKGRAY
-            ))
-            root.addView(linkButton("Öppna appinfo") { openAppInfo() })
-        }
-        root.addView(tv("\nFungerar det inte alls?", 15f, true))
-        root.addView(linkButton("Använd skärminspelning i stället") { useProjection = true; render() })
-        root.addView(linkButton("Inställningar") { showSettings = true; render() })
-    }
-
-    /** Reservvägen: visa över andra appar (+ Xiaomi-popup) och skärminspelning. */
-    private fun projectionFlow(root: LinearLayout) {
-        val steps = mutableListOf<String>()
-        steps += "overlay"
-        if (isXiaomi) steps += "xiaomi"
-        steps += "start"
-        val total = steps.size
-        when {
-            !overlayOk() -> {
-                stepHeader(root, steps.indexOf("overlay") + 1, total, "Tillåt bollen ovanpå andra appar")
-                card(root, "Tryck på knappen, leta upp Pokémon-skanner och slå på reglaget. Kom sedan tillbaka hit.")
-                root.addView(bigButton("Öppna inställningen") {
-                    startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                })
-            }
-            isXiaomi && !xiaomiPopupDone -> {
-                stepHeader(root, steps.indexOf("xiaomi") + 1, total, "Xiaomi: tillåt popup-fönster")
-                card(root, "Slå på:\n• Visa popup-fönster när appen körs i bakgrunden\n• Visa popup-fönster (om det finns)\n\nUtan dem gömmer HyperOS bollen när du byter app.")
-                root.addView(bigButton("Öppna Xiaomi-behörigheter") { openXiaomiPermissions() })
-                root.addView(linkButton("Klart – nästa steg") { xiaomiPopupDone = true; render() })
-            }
-            !ScanService.running -> {
-                stepHeader(root, total, total, "Starta Pokébollen")
-                card(root, "Android frågar om skärminspelning. Välj \"Hela skärmen\" och tryck Starta.\n\nFrågan kommer varje gång bollen startas, och bollen stängs när skärmen låses.")
-                root.addView(bigButton("Starta Pokébollen") { startProjection() })
-            }
-            else -> {
-                donePage(root, "Pokébollen är igång (med skärminspelning). Starta den här igen efter att skärmen varit låst.")
-                return
-            }
-        }
-        root.addView(tv("\n"))
-        root.addView(linkButton("Tillbaka till det smidiga läget") { useProjection = false; render() })
-        root.addView(linkButton("Inställningar") { showSettings = true; render() })
-    }
-
-    private fun donePage(root: LinearLayout, msg: String) {
-        root.addView(tv("✓ Allt klart!", 28f, true, Color.rgb(0, 140, 60)))
-        card(root, "$msg\n\nSå här gör du:\n1. Öppna en annons (Tradera, Vinted, Blocket …)\n2. Tryck på Pokébollen\n3. Tryck Skanna skärmen\n\nDra bollen mot kanten för att gömma den till hälften.")
-        root.addView(bigButton("Visa prishistorik") { startActivity(Intent(this, HistoryActivity::class.java)) })
-        root.addView(linkButton("Inställningar") { showSettings = true; render() })
-        CrashLog.last(this)?.let { root.addView(tv("\nEtt fel har sparats – se Inställningar.", 13f, color = Color.rgb(200, 110, 0))) }
-    }
-
-    private fun settingsPage(root: LinearLayout) {
-        root.addView(tv("Inställningar", 24f, true, Color.BLACK).apply { setPadding(0, 0, 0, dp(12)) })
-
-        root.addView(tv("Skanningsläge", 16f, true))
-        root.addView(tv(
-            if (useProjection) "Skärminspelning (reserv)." else "Tillgänglighetstjänst (rekommenderas) – ingen fråga om skärminspelning.",
-            14f, color = Color.DKGRAY
-        ))
-        root.addView(linkButton(if (useProjection) "Byt till det smidiga läget" else "Byt till skärminspelning") {
-            useProjection = !useProjection; showSettings = false; render()
-        })
-        if (ScanService.running) root.addView(linkButton("Stäng bollen (skärminspelning)") {
-            startService(Intent(this, ScanService::class.java).setAction(ScanService.ACTION_STOP))
-        })
-        root.addView(linkButton("Öppna tillgänglighetsinställningen") { openA11ySettings() })
-
-        root.addView(tv("\nPokébollen", 16f, true))
-        root.addView(linkButton("Flytta tillbaka bollen till startläget") {
-            settings.bubbleX = 0; settings.bubbleY = dp(160)
-            toast("Bollen hamnar i startläget nästa gång den startas.")
-        })
-
-        root.addView(tv("\nPrishistorik", 16f, true))
-        root.addView(linkButton("Visa prishistorik") { startActivity(Intent(this, HistoryActivity::class.java)) })
-
-        CrashLog.last(this)?.let { err ->
-            root.addView(tv("\nSenaste fel", 16f, true))
-            root.addView(tv("Tryck Kopiera och klistra in felet i chatten.", 13f, color = Color.GRAY))
-            root.addView(TextView(this).apply {
-                text = err; textSize = 10f; setTextIsSelectable(true); setTextColor(Color.DKGRAY); typeface = Typeface.MONOSPACE
-            })
-            root.addView(linkButton("Kopiera fel") {
-                val cm = getSystemService(android.content.ClipboardManager::class.java)!!
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("fel", err))
-                toast("Kopierat")
-            })
-            root.addView(linkButton("Rensa fel") { CrashLog.clear(this); render() })
-        }
-
-        root.addView(tv(
-            "\nOm appen: kortnumren läses med textigenkänning i telefonen och priserna kommer från Cardmarket via " +
-                "pokemontcg.io. Allt är gratis och skärmbilden lämnar aldrig telefonen. Står skicket inte i annonsen används Near Mint-pris.",
-            12f, color = Color.GRAY
-        ))
-        root.addView(linkButton("← Tillbaka") { showSettings = false; render() })
-    }
-
-    // ---------- Öppna rätt inställningssida ----------
-
-    private fun openA11ySettings() {
-        val me = ComponentName(this, ScanAccessibilityService::class.java).flattenToString()
-        val direct = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").apply {
-            putExtra(Intent.EXTRA_COMPONENT_NAME, me)
-            data = Uri.parse("package:$packageName")
-        }
-        try {
-            startActivity(direct)
-        } catch (_: Exception) {
+    private fun startCamera() {
+        if (cameraStarting || camera != null) return
+        cameraStarting = true
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
             try {
-                startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                    // Markerar vår tjänst i listan på många telefoner.
-                    val args = Bundle().apply { putString(":settings:fragment_args_key", me) }
-                    putExtra(":settings:fragment_args_key", me)
-                    putExtra(":settings:show_fragment_args", args)
-                })
-            } catch (_: Exception) {
-                startActivity(Intent(AndroidSettings.ACTION_SETTINGS))
+                val provider = future.get()
+                val p = Preview.Builder().build()
+                p.setSurfaceProvider(preview.surfaceProvider)
+                @Suppress("DEPRECATION")
+                val a = ImageAnalysis.Builder()
+                    .setTargetResolution(Size(1440, 1920))
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                    .build()
+                a.targetRotation = displayRotation()
+                a.setAnalyzer(analysisExecutor) { proxy -> analyze(proxy) }
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, p, a)
+                analysis = a
+                torchButton.visibility = if (camera?.cameraInfo?.hasFlashUnit() == true) View.VISIBLE else View.GONE
+            } catch (e: Exception) {
+                CrashLog.save(this, e)
+                setHint("Kameran gick inte att starta. Välj en bild i stället.")
+            } finally {
+                cameraStarting = false
             }
-        }
+        }, mainExecutor)
     }
 
-    private fun openAppInfo() {
-        startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    private fun toggleTorch() {
+        torchOn = !torchOn
+        try { camera?.cameraControl?.enableTorch(torchOn) } catch (_: Exception) {}
+        torchButton.background = ui.pill(if (torchOn) Color.argb(220, 255, 200, 0) else Color.argb(120, 0, 0, 0), 22)
     }
 
-    private fun openXiaomiPermissions() {
-        val miui = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
-            setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
-            putExtra("extra_pkgname", packageName)
-        }
+    /** Körs på analys-tråden för varje bildruta från kameran. */
+    private fun analyze(proxy: ImageProxy) {
         try {
-            startActivity(miui)
-        } catch (_: Exception) {
-            openAppInfo()
+            val now = System.currentTimeMillis()
+            if (mode != Mode.LIVE || now - lastFrameAt < 400) return
+            lastFrameAt = now
+            val frame = rotate(proxy.toBitmap(), proxy.imageInfo.rotationDegrees)
+            latestFrame = frame
+            val lines = TextOcr.quick(frame)
+            onLiveText(lines, frame)
+        } catch (t: Throwable) {
+            CrashLog.save(this, t)
+        } finally {
+            proxy.close()
         }
     }
 
-    // ---------- Skärminspelning (reserv) ----------
-
-    private fun startProjection() {
-        if (!overlayOk()) { render(); return }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+    private fun onLiveText(lines: List<OcrLine>, frame: Bitmap) {
+        val text = FreeScanner.fixDigits(lines.joinToString("\n") { it.text })
+        val numbers = FreeScanner.findNumbers(text)
+        if (numbers.isEmpty()) {
+            sameKeyFrames = 0
+            setHint(if (lines.size >= 3) "Kom närmare så att numret längst ner (t.ex. 146/128) syns" else "Rikta kameran mot kortet")
             return
         }
-        requestCapture()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_NOTIF) requestCapture() // fungerar även om notiser nekas
-    }
-
-    private fun requestCapture() {
-        val mpm = getSystemService(MediaProjectionManager::class.java)!!
-        val intent = if (Build.VERSION.SDK_INT >= 34) {
-            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-        } else {
-            mpm.createScreenCaptureIntent()
+        val key = numbers.joinToString(",") { (n, t) -> if (t != null) "$n/$t" else n }
+        sameKeyFrames = if (key == lastKey) sameKeyFrames + 1 else 1
+        lastKey = key
+        val failedAt = recentlyFailed[key]
+        if (failedAt != null && System.currentTimeMillis() - failedAt < 8000) {
+            setHint("Hittade $key men inget kort i databasen. Tryck på Pokébollen för att läsa namnet.")
+            return
         }
-        @Suppress("DEPRECATION")
-        startActivityForResult(intent, REQ_CAPTURE)
+        // Samma nummer i två bildrutor i rad = säker läsning.
+        if (sameKeyFrames < 2) { setHint("Läser $key …"); return }
+        mode = Mode.BUSY
+        main.post {
+            showFrozen(frame)
+            showSheet(panel.progress("Hittade $key – hämtar priset…"))
+        }
+        val r = try { FreeScanner.scanText(text, "", settings.rates()) } catch (e: Exception) { CrashLog.save(this, e); null }
+        if (r == null || r.cards.isEmpty()) {
+            recentlyFailed[key] = System.currentTimeMillis()
+            main.post { if (mode == Mode.BUSY) backToLive() }
+            return
+        }
+        val listing = ResultPanel.listingSek(r.listing, settings.rates())
+        saveScan(r.cards)
+        main.post { showResults(r.cards, r.notes, listing, r.alternatives) }
     }
 
-    @Deprecated("Activity-API")
+    /** Pokébollen: noggrann läsning av bilden just nu (läser också kortnamnet). */
+    private fun shutter() {
+        if (mode == Mode.RESULT) { backToLive(); return }
+        if (mode != Mode.LIVE) return
+        val frame = latestFrame
+        if (frame == null) { pickImage(); return }
+        mode = Mode.BUSY
+        showFrozen(frame)
+        showSheet(panel.progress("Läser kortet noggrant…"))
+        Thread { scanBitmaps(listOf(frame)) }.start()
+    }
+
+    // ---------- Bilder från galleriet eller delade från andra appar ----------
+
+    private fun pickImage() {
+        val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        try { @Suppress("DEPRECATION") startActivityForResult(Intent.createChooser(i, "Välj bild med kort"), REQ_PICK) }
+        catch (_: Exception) { setHint("Hittade ingen bildväljare.") }
+    }
+
+    @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION")
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_CAPTURE) return
-        if (resultCode != RESULT_OK || data == null) { toast("Skärminspelning nekades. Bollen behöver den i det här läget."); return }
-        val svc = Intent(this, ScanService::class.java)
-            .setAction(ScanService.ACTION_START)
-            .putExtra(ScanService.EXTRA_CODE, resultCode)
-            .putExtra(ScanService.EXTRA_DATA, data)
-        startForegroundService(svc)
-        toast("Pokébollen är igång. Öppna en annons och tryck på bollen.")
-        moveTaskToBack(true)
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null) return
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i).uri?.let { uris += it } }
+        if (uris.isEmpty()) data.data?.let { uris += it }
+        if (uris.isNotEmpty()) scanUris(uris)
     }
 
-    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+    /** Bild som delats hit ("Dela → Pokémon-skanner"). Returnerar true om det var en delning. */
+    @Suppress("DEPRECATION")
+    private fun handleShare(intent: Intent?): Boolean {
+        intent ?: return false
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
+            else -> return false
+        }
+        if (uris.isEmpty()) return false
+        // Hantera samma delning bara en gång (t.ex. vid skärmrotation).
+        intent.action = Intent.ACTION_MAIN
+        if (hasCamera()) startCamera()
+        scanUris(uris)
+        return true
+    }
+
+    private fun scanUris(uris: List<Uri>) {
+        mode = Mode.BUSY
+        permissionBox.visibility = View.GONE
+        showSheet(panel.progress("Öppnar bilden…"))
+        Thread {
+            val bitmaps = uris.take(6).mapNotNull { u -> try { loadBitmap(u) } catch (e: Throwable) { CrashLog.save(this, e); null } }
+            if (bitmaps.isEmpty()) {
+                main.post { showMessage("Kunde inte öppna bilden", "Prova att spara bilden först och välj den från galleriet.") }
+                return@Thread
+            }
+            main.post { showFrozen(bitmaps.first()); showSheet(panel.progress("Läser kortet…")) }
+            scanBitmaps(bitmaps)
+        }.start()
+    }
+
+    /** Läser en bild i hög upplösning (högst ca 3000 px), rättvänd enligt EXIF. */
+    private fun loadBitmap(uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2000) sample *= 2
+        val bmp = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val degrees = try {
+            contentResolver.openInputStream(uri)?.use {
+                when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                    else -> 0
+                }
+            } ?: 0
+        } catch (_: Exception) { 0 }
+        return rotate(bmp, degrees)
+    }
+
+    /** Noggrann läsning (hela bilden + förstorade rutor), sedan uppslag på nummer och namn. */
+    private fun scanBitmaps(bitmaps: List<Bitmap>) {
+        try {
+            val lines = bitmaps.flatMap { TextOcr.thorough(it) }
+            main.post { showSheet(panel.progress("Slår upp kortet…")) }
+            val rates = settings.rates()
+            val r = FreeScanner.scan("", lines, "", rates)
+            val listing = ResultPanel.listingSek(r.listing, rates)
+            if (r.cards.isEmpty() && r.alternatives.isEmpty()) {
+                val msg = if (lines.isEmpty()) "Ingen text syntes i bilden. Gå närmare kortet eller tänd ficklampan."
+                else r.notes.ifBlank { "Kunde inte känna igen kortet." } + "\n\nTips: håll kortet rakt och nära så att namnet överst och numret längst ner syns tydligt."
+                main.post { showMessage("Hittade inget kort", msg) }
+                return
+            }
+            saveScan(r.cards)
+            main.post { showResults(r.cards, r.notes, listing, r.alternatives) }
+        } catch (e: Throwable) {
+            CrashLog.save(this, e)
+            main.post { showMessage("Något gick fel", (e.message ?: e.javaClass.simpleName) + "\n\nKontrollera att du är uppkopplad och försök igen.") }
+        }
+    }
+
+    // ---------- Resultat ----------
+
+    private fun showResults(cards: List<PricedCard>, notes: String, listing: Listing?, alternatives: List<PricedCard>) {
+        mode = Mode.RESULT
+        showSheet(panel.results(cards, notes, listing, alternatives,
+            onPick = { picked ->
+                Thread { saveScan(listOf(picked)) }.start()
+                showResults(listOf(picked), "", listing, emptyList())
+            },
+            onSaveListing = { price, value ->
+                Thread {
+                    try { HistoryDb(this).saveListing(System.currentTimeMillis(), listing?.source?.title ?: "", listing?.source?.type ?: "", price, null, value) } catch (_: Exception) {}
+                }.start()
+            }))
+    }
+
+    private fun showMessage(title: String, msg: String) {
+        mode = Mode.RESULT
+        showSheet(panel.message(title, msg))
+    }
+
+    private fun saveScan(cards: List<PricedCard>) {
+        if (cards.isEmpty()) return
+        try { HistoryDb(this).saveScan(cards) } catch (_: Exception) {}
+    }
+
+    private fun showSheet(content: View) {
+        sheetContent.removeAllViews()
+        sheetContent.addView(ScrollView(this).apply { addView(content) })
+        if (sheet.visibility != View.VISIBLE) {
+            sheet.visibility = View.VISIBLE
+            sheet.translationY = dp(300).toFloat()
+            sheet.animate().translationY(0f).setDuration(220).start()
+        }
+        hint.visibility = View.INVISIBLE
+    }
+
+    private fun showFrozen(b: Bitmap) {
+        frozen.setImageBitmap(b)
+        frozen.visibility = View.VISIBLE
+        finder.visibility = View.INVISIBLE
+    }
+
+    private fun backToLive() {
+        sheet.visibility = View.GONE
+        frozen.visibility = View.GONE
+        frozen.setImageDrawable(null)
+        finder.visibility = View.VISIBLE
+        hint.visibility = View.VISIBLE
+        sameKeyFrames = 0
+        lastKey = ""
+        latestFrame = null
+        if (!hasCamera()) permissionBox.visibility = View.VISIBLE
+        currentFocus?.clearFocus()
+        mode = Mode.LIVE
+    }
+
+    private fun setHint(msg: String) = main.post { if (hint.text != msg) hint.text = msg }
+
+    private fun openHistory() = startActivity(Intent(this, HistoryActivity::class.java))
+
+    private fun showInfo() {
+        val crash = CrashLog.last(this)
+        val msg = buildString {
+            append("Version ${appVersion(this@MainActivity)}\n\n")
+            append("• Rikta kameran mot kortet. När numret längst ner (t.ex. 146/128) syns visas priset direkt.\n")
+            append("• Tryck på Pokébollen för att läsa noggrant – då känns kortet igen på namnet också.\n")
+            append("• Nyp för att zooma. ⚡ tänder ficklampan.\n")
+            append("• I Vinted, Tradera, Blocket m.fl.: spara annonsbilden eller ta en skärmdump, tryck Dela → Pokémon-skanner, eller välj bilden under Bild.\n")
+            append("• Skriv annonspriset i resultatet så ser du om det är ett fynd.\n\n")
+            append("Priser: Cardmarket via pokemontcg.io, omräknat till kronor. Gratis, inget konto.")
+            if (crash != null) append("\n\nSenaste fel:\n${crash.take(1200)}")
+        }
+        val b = AlertDialog.Builder(this).setTitle("Pokémon-skanner").setMessage(msg).setPositiveButton("Ok", null)
+        if (crash != null) b.setNeutralButton("Rensa fel") { _, _ -> CrashLog.clear(this) }
+        b.show()
+    }
+
+    private fun rotate(b: Bitmap, degrees: Int): Bitmap {
+        if (degrees % 360 == 0) return b
+        val m = Matrix().apply { postRotate(degrees.toFloat()) }
+        val r = Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+        if (r !== b) b.recycle()
+        return r
+    }
 
     companion object {
-        private const val REQ_CAPTURE = 1
-        private const val REQ_NOTIF = 2
+        private const val REQ_CAMERA = 1
+        private const val REQ_PICK = 2
+    }
+}
+
+/** Mörkar ner runt en kortformad ruta i mitten, så man ser var kortet ska vara. */
+class FinderView(context: android.content.Context) : View(context) {
+    private val dim = Paint().apply { color = Color.argb(90, 0, 0, 0) }
+    private val corner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+    }
+    private val rect = RectF()
+    private val path = Path()
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        // Ett Pokémon-kort är 63 × 88 mm.
+        var cw = min(w * 0.78f, h * 0.55f * 63f / 88f)
+        var ch = cw * 88f / 63f
+        if (ch > h * 0.6f) { ch = h * 0.6f; cw = ch * 63f / 88f }
+        val left = (w - cw) / 2f
+        val top = (h - ch) / 2f - h * 0.04f
+        rect.set(left, top, left + cw, top + ch)
+        val r = cw * 0.05f
+        path.reset()
+        path.fillType = Path.FillType.EVEN_ODD
+        path.addRect(0f, 0f, w, h, Path.Direction.CW)
+        path.addRoundRect(rect, r, r, Path.Direction.CW)
+        canvas.drawPath(path, dim)
+        corner.strokeWidth = cw * 0.02f
+        val l = cw * 0.14f
+        canvas.drawLine(rect.left, rect.top + l, rect.left, rect.top, corner); canvas.drawLine(rect.left, rect.top, rect.left + l, rect.top, corner)
+        canvas.drawLine(rect.right - l, rect.top, rect.right, rect.top, corner); canvas.drawLine(rect.right, rect.top, rect.right, rect.top + l, corner)
+        canvas.drawLine(rect.left, rect.bottom - l, rect.left, rect.bottom, corner); canvas.drawLine(rect.left, rect.bottom, rect.left + l, rect.bottom, corner)
+        canvas.drawLine(rect.right - l, rect.bottom, rect.right, rect.bottom, corner); canvas.drawLine(rect.right, rect.bottom - l, rect.right, rect.bottom, corner)
     }
 }

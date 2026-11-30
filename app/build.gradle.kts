@@ -15,7 +15,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber
-        versionName = "0.4 (build $buildNumber)"
+        versionName = "0.5 (build $buildNumber)"
     }
 
     buildTypes {
@@ -52,4 +52,11 @@ android {
 dependencies {
     // Gratis textigenkänning i telefonen (ingen nyckel, fungerar offline).
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Kameran (som Google Lens): förhandsvisning + bildanalys.
+    val camerax = "1.4.2"
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
+    implementation("androidx.activity:activity:1.9.3")
 }

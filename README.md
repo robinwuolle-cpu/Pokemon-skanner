@@ -1,70 +1,41 @@
 # Pokémon-skanner (Android)
 
-En Pokéboll som ligger ovanpå andra appar. Tryck på den och sedan **Skanna**, så läser
-appen kortnumren på skärmen (t.ex. `025/198`) med textigenkänning i telefonen, slår upp
-korten och Cardmarket-priset via pokemontcg.io, räknar om till kronor och visar värdet per
-kort och totalt – direkt ovanpå annonsen.
+Fungerar som Google Lens för Pokémon-kort: öppna appen, rikta kameran mot kortet, och så fort
+kortnumret (t.ex. `146/128`) syns i bilden slås kortet upp och priset visas längst ner – Cardmarkets
+trendpris och 7/30-dagarssnitt omräknat till kronor.
 
 **Helt gratis:** inget konto, ingen API-nyckel och ingen AI-tjänst. Textigenkänningen
-(Google ML Kit) körs i telefonen och skärmbilden lämnar aldrig enheten.
+(Google ML Kit) körs i telefonen och bilden lämnar aldrig enheten. Appen behöver bara kameran –
+ingen skärminspelning, ingen tillgänglighetstjänst och inget som ligger ovanpå andra appar.
 
-## Installera på Samsung Galaxy S25
+## Installera
 
-1. Ladda ner den senaste `pokemon-skanner-build-N.apk` under Releases till telefonen och öppna filen.
-2. Samsung frågar om du vill tillåta installation från den här källan (t.ex.
-   Mina filer eller Chrome): tryck **Inställningar → Tillåt från denna källa**,
-   gå tillbaka och tryck **Installera**. Om *Automatisk blockering* (Auto Blocker)
-   är på måste du stänga av den tillfälligt under Inställningar → Säkerhet och
-   integritet → Automatisk blockering.
-3. Om Play Protect varnar: välj **Mer information → Installera ändå**.
+1. Avinstallera en äldre version först (varje bygge signeras med en ny nyckel).
+2. Ladda ner den senaste `pokemon-skanner-build-N.apk` under Releases och öppna filen.
+3. **Samsung:** tryck **Inställningar → Tillåt från denna källa** och sedan **Installera**. Om
+   *Automatisk blockering* är på måste den stängas av tillfälligt. Varnar Play Protect: **Mer information → Installera ändå**.
+   **Xiaomi:** tillåt installation från okända källor när du blir tillfrågad.
+4. Öppna appen och tryck **Tillåt** när den frågar om kameran. Klart.
 
-## Installera på Xiaomi-surfplatta (HyperOS / MIUI)
+## Använda
 
-1. Öppna APK-filen och tillåt installation från okända källor när du blir tillfrågad.
-2. Efter installationen: öppna appen och tryck **Öppna Xiaomi-behörigheter**. Slå på
-   - **Visa popup-fönster när appen körs i bakgrunden**
-   - **Visa popup-fönster** (om det finns)
-   Annars syns inte bubblan, eller så försvinner den när du byter app.
-3. Rekommenderat: Inställningar → Appar → Pokémon-skanner → **Batterisparläge: Inga begränsningar**,
-   och lås appen i senaste-appar-vyn, så stänger inte systemet bubblan.
-
-## Komma igång
-
-Öppna appen efter installationen. En guide visar ett steg i taget med en stor knapp som öppnar rätt
-inställningssida, och går själv vidare när du kommer tillbaka.
-
-1. **Slå på Pokébollen** (tillgänglighetstjänst – ingen fråga om skärminspelning). Slå på Pokémon-skanner och tryck **Tillåt**.
-   Är reglaget grått (*Begränsad inställning*)? Tryck **Öppna appinfo** i guiden → **⋮** → **Tillåt begränsade inställningar**.
-2. Klart! Bollen ligger kvar och startar själv efter omstart.
-
-Går tillgänglighetstjänsten inte att slå på finns **Använd skärminspelning i stället**. Då guidar appen genom
-*Visa över andra appar*, Xiaomis popup-behörigheter (bara på Xiaomi) och skärminspelningen.
-
-**Använda:** öppna en annons, tryck på Pokébollen och sedan **Skanna skärmen**. Tryck på ett kort för att öppna det på Cardmarket.
-
-- **Dra** Pokébollen vart du vill. Släpper du den nära vänster eller höger kant glider den in så att ungefär 60 % göms bakom kanten. Trycker du på den glider den ut och skannermenyn visas. När du stänger menyn eller resultatet går den tillbaka in mot kanten.
-- I menyn finns också **Senaste resultat**, **Historik** och **Stäng av**.
-
-### Så skannas skärmen
-Appen läser texten som syns på skärmen (rubrik, beskrivning) och kör textigenkänning på en skärmbild.
-I texten letar den efter samlarnummer som `025/198`, `TG05/TG30` eller `SWSH050`, slår upp dem på
-pokemontcg.io och väljer det kort vars namn också står på skärmen. Skicket hämtas ur texten
-(NM, Near Mint, LP, nyskick …); står det inget används Near Mint-pris. Ingenting läses förrän du själv
-trycker **Skanna skärmen**.
-
-**Tips:** gratisläget behöver kortnumret. Står det inte i annonsen, öppna bilden och zooma in på kortets
-nedre hörn innan du skannar.
+- **Rikta kameran mot kortet.** Håll det inom ramen så att numret längst ner syns. Priset dyker upp av sig självt.
+- **Pokébollen** (knappen i mitten) läser bilden noggrant, och känner då igen kortet på namnet också
+  om numret inte går att läsa. Du får då välja rätt kort i en lista.
+- **Nyp** för att zooma, **⚡** tänder ficklampan.
+- **Bild** väljer bilder från galleriet. Du kan också **dela** en bild till appen: i Vinted, Tradera,
+  Blocket m.fl. – spara annonsbilden eller ta en skärmdump och tryck **Dela → Pokémon-skanner**.
+- Tryck på ett kort i resultatet för att öppna det på Cardmarket. **ⓘ** visar version och senaste fel.
 
 ### Fynd eller för dyrt?
-Visar skärmen en annons läser appen också av priset (nuvarande bud, köp nu, utropspris eller fast pris, plus
-frakt om den syns). Panelen jämför priset inklusive frakt med kortens sammanlagda värde:
+Skriv annonsens pris inklusive frakt i resultatet (läses det av i en skärmdump fylls det i automatiskt):
 
 - **Fynd!** – priset är minst 15 % under värdet
 - **Rimligt pris** – inom ±15 % av värdet
 - **För dyrt** – mer än 15 % över värdet
 
 ### Prishistorik
-Varje skanning sparas i en databas i telefonen. Under **Historik** (i bollens meny eller i appen) finns en tabell
+Varje skanning sparas i en databas i telefonen. Under **Historik** finns en tabell
 med ett kort per rad: senaste värde, ändring sedan förra skanningen, Cardmarkets 7- och 30-dagarssnitt och om
 marknadspriset stiger eller sjunker. Tryck på ett kort för att se alla skanningar av det. Längre ner finns
 **Skannade annonser** med annonspris, kortens värde och skillnaden i kronor.

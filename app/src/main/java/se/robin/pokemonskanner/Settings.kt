@@ -6,14 +6,6 @@ import se.robin.pokemonskanner.core.PriceLookup
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    var bubbleX: Int
-        get() = prefs.getInt("bubbleX", 0)
-        set(v) = prefs.edit().putInt("bubbleX", v).apply()
-
-    var bubbleY: Int
-        get() = prefs.getInt("bubbleY", 400)
-        set(v) = prefs.edit().putInt("bubbleY", v).apply()
-
     /** Växelkurser cachas i 12 timmar. */
     fun rates(): PriceLookup.Rates {
         val time = prefs.getLong("fxTime", 0L)
