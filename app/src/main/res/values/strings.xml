@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Pokémon-skanner</string>
     <string name="a11y_label">Pokémon-skanner (Pokébollen)</string>
-    <string name="a11y_description">Visar Pokébollen ovanpå andra appar. När du trycker Skanna läser appen texten och tar en skärmbild av det som syns, skickar det till Claude för att känna igen Pokémonkort och visar vad de är värda. Inget läses eller skickas förrän du själv trycker Skanna.</string>
+    <string name="a11y_description">Visar Pokébollen ovanpå andra appar. När du trycker Skanna läser appen texten och tar en skärmbild av det som syns, letar upp kortnumren med textigenkänning i telefonen och visar vad korten är värda. Inget läses förrän du själv trycker Skanna, och skärmbilden lämnar aldrig telefonen.</string>
 </resources>

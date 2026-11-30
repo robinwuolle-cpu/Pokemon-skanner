@@ -11,8 +11,8 @@ android {
         applicationId = "se.robin.pokemonskanner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -47,6 +47,6 @@ android {
 }
 
 dependencies {
-    // Officiella Anthropic-SDK:n (Java/Kotlin) för anrop till Claude.
-    implementation("com.anthropic:anthropic-java:3.14.0")
+    // Gratis textigenkänning i telefonen (ingen nyckel, fungerar offline).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

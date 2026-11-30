@@ -40,7 +40,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import se.robin.pokemonskanner.core.ClaudeClient
 import se.robin.pokemonskanner.core.PriceLookup
 import se.robin.pokemonskanner.core.PricedCard
 import java.io.ByteArrayOutputStream
@@ -64,7 +63,7 @@ class ScanService : Service(), ScreenSource {
         const val EXTRA_DATA = "data"
         private const val CHANNEL = "scanner"
         private const val NOTIF_ID = 1
-        /** Längsta sida på skärmdumpen som skickas till Claude. */
+        /** Längsta sida på skärmdumpen som skickas till textigenkänningen. */
         private const val MAX_EDGE = 2000
         @Volatile var running = false
     }

@@ -1,6 +1,6 @@
 package se.robin.pokemonskanner.core
 
-/** Ett kort som Claude har hittat på skärmdumpen. */
+/** Ett kort som har hittats på skärmen. */
 data class FoundCard(
     val name: String,
     val nameEn: String,
@@ -47,7 +47,7 @@ data class PricedCard(
     val usd: Double?,
     /** Värde i SEK per exemplar, justerat för skick. */
     val valueSek: Double?,
-    /** "cardmarket", "tcgplayer" eller "claude" (Claudes egen uppskattning). */
+    /** "cardmarket", "tcgplayer" eller "claude" (uppskattning). */
     val source: String,
     val cardmarketUrl: String?,
     /** SEK per EUR vid skanningen. */

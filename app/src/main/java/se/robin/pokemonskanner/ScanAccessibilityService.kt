@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * Smidigt läge: Pokébollen visas så länge tillgänglighetstjänsten är på.
  * Skärmbilden tas med AccessibilityService.takeScreenshot (Android 11+), så
  * ingen fråga om skärminspelning dyker upp, och texten på skärmen läses direkt
- * från apparna så att Claude får rubrik, beskrivning och kortnummer som text.
+ * från apparna så att rubrik, beskrivning och kortnummer kan läsas direkt som text.
  */
 class ScanAccessibilityService : AccessibilityService(), ScreenSource {
 

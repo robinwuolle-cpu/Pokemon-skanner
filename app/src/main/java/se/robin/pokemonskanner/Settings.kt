@@ -6,14 +6,6 @@ import se.robin.pokemonskanner.core.PriceLookup
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    var apiKey: String
-        get() = prefs.getString("apiKey", "") ?: ""
-        set(v) = prefs.edit().putString("apiKey", v.trim()).apply()
-
-    var model: String
-        get() = prefs.getString("model", MODELS[0].first) ?: MODELS[0].first
-        set(v) = prefs.edit().putString("model", v).apply()
-
     var tcgApiKey: String
         get() = prefs.getString("tcgApiKey", "") ?: ""
         set(v) = prefs.edit().putString("tcgApiKey", v.trim()).apply()
@@ -40,13 +32,5 @@ class Settings(context: Context) {
             return fresh
         }
         return if (sek > 0) PriceLookup.Rates(sek, usd) else PriceLookup.FALLBACK_RATES
-    }
-
-    companion object {
-        val MODELS = listOf(
-            "claude-opus-5-5" to "Claude Opus 5.5 (bäst, standard)",
-            "claude-sonnet-5-5" to "Claude Sonnet 5.5 (billigare)",
-            "claude-haiku-5-5" to "Claude Haiku 5.5 (billigast, sämre på svåra bilder)",
-        )
     }
 }

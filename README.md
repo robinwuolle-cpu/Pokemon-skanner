@@ -1,11 +1,12 @@
 # Pokémon-skanner (Android)
 
-En liten flytande bubbla som ligger ovanpå andra appar. Tryck på den så tas en
-skärmdump, Claude känner igen Pokémonkorten (namn, set, nummer, variant, skick)
-och appen slår upp Cardmarket-priset via pokemontcg.io, räknar om till kronor och
-visar värdet per kort och totalt – direkt ovanpå annonsen.
+En Pokéboll som ligger ovanpå andra appar. Tryck på den och sedan **Skanna**, så läser
+appen kortnumren på skärmen (t.ex. `025/198`) med textigenkänning i telefonen, slår upp
+korten och Cardmarket-priset via pokemontcg.io, räknar om till kronor och visar värdet per
+kort och totalt – direkt ovanpå annonsen.
 
-Samma prompt och prislogik som Chrome-tillägget `pokemon-kortvarderare`.
+**Helt gratis:** inget konto, ingen API-nyckel och ingen AI-tjänst. Textigenkänningen
+(Google ML Kit) körs i telefonen och skärmbilden lämnar aldrig enheten.
 
 ## Installera på Samsung Galaxy S25
 
@@ -29,7 +30,7 @@ Samma prompt och prislogik som Chrome-tillägget `pokemon-kortvarderare`.
 
 ## Komma igång
 
-1. Skapa en Claude API-nyckel på <https://console.anthropic.com> och klistra in den i appen. Tryck **Spara**.
+1. Installera och öppna appen. Ingen nyckel behövs.
 2. Slå på Pokébollen (tillgänglighetstjänst – ingen fråga om skärminspelning):
    - **Samsung:** tryck **Öppna Tillgänglighet** i appen → *Installerade appar* → **Pokémon-skanner (Pokébollen)** → slå på → **Tillåt**.
    - **Xiaomi (HyperOS/MIUI):** Inställningar → *Ytterligare inställningar* → *Tillgänglighet* → *Nedladdade appar* → **Pokémon-skanner** → slå på.
@@ -42,12 +43,17 @@ Samma prompt och prislogik som Chrome-tillägget `pokemon-kortvarderare`.
 - I menyn finns också **Senaste resultat**, **Historik** och **Stäng av**.
 
 ### Så skannas skärmen
-Appen läser texten som syns på skärmen (rubrik, beskrivning, kortnamn och nummer) och tar en skärmbild via
-tillgänglighetstjänsten. Båda skickas till Claude, så att den ser korten och kan läsa nummer och set exakt ur
-annonstexten. Ingenting läses eller skickas förrän du själv trycker **Skanna skärmen**.
+Appen läser texten som syns på skärmen (rubrik, beskrivning) och kör textigenkänning på en skärmbild.
+I texten letar den efter samlarnummer som `025/198`, `TG05/TG30` eller `SWSH050`, slår upp dem på
+pokemontcg.io och väljer det kort vars namn också står på skärmen. Skicket hämtas ur texten
+(NM, Near Mint, LP, nyskick …); står det inget används Near Mint-pris. Ingenting läses förrän du själv
+trycker **Skanna skärmen**.
+
+**Tips:** gratisläget behöver kortnumret. Står det inte i annonsen, öppna bilden och zooma in på kortets
+nedre hörn innan du skannar.
 
 ### Fynd eller för dyrt?
-Visar skärmen en annons läser Claude också av priset (nuvarande bud, köp nu, utropspris eller fast pris, plus
+Visar skärmen en annons läser appen också av priset (nuvarande bud, köp nu, utropspris eller fast pris, plus
 frakt om den syns). Panelen jämför priset inklusive frakt med kortens sammanlagda värde:
 
 - **Fynd!** – priset är minst 15 % under värdet
@@ -67,8 +73,8 @@ skärminspelning (välj **Hela skärmen**) varje gång bollen startas.
 
 ## Kostnad
 
-Varje skanning är ett anrop till Claude med en skärmdump. Med Claude Opus 5.5 kostar det
-ungefär 30 öre till 1 krona per skanning, mindre med Sonnet och betydligt mindre med Haiku. Priserna från pokemontcg.io är gratis.
+Gratis. Pokémon TCG API fungerar utan nyckel; vill du göra väldigt många uppslag per dag kan du lägga in en
+gratis nyckel från <https://dev.pokemontcg.io> i appen.
 
 ## Bygga själv
 

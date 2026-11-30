@@ -42,7 +42,7 @@ object PriceLookup {
         }
     }
 
-    private fun search(query: String, apiKey: String): List<JSONObject> {
+    fun search(query: String, apiKey: String): List<JSONObject> {
         val url = "$TCG_API?q=${URLEncoder.encode(query, "UTF-8")}&pageSize=10&orderBy=-set.releaseDate"
         val headers = if (apiKey.isNotBlank()) mapOf("X-Api-Key" to apiKey) else emptyMap()
         val data = JSONObject(httpGet(url, headers)).optJSONArray("data") ?: JSONArray()
@@ -134,16 +134,21 @@ object PriceLookup {
     }
 
     fun price(wanted: FoundCard, tcgApiKey: String, rates: Rates): PricedCard {
+        val match = try { findCard(wanted, tcgApiKey) } catch (_: Exception) { null }
+        return priceMatched(wanted, match, rates)
+    }
+
+    /** Prissätter ett kort som redan har matchats mot pokemontcg.io (eller null). */
+    fun priceMatched(wanted: FoundCard, match: JSONObject?, rates: Rates): PricedCard {
         val factor = when {
             wanted.graded != null -> 1.0
             else -> CONDITION_FACTOR[wanted.condition.uppercase()] ?: 0.85
         }
-        val match = try { findCard(wanted, tcgApiKey) } catch (_: Exception) { null }
         val pr = if (match != null) priceFor(match, wanted) else Prices(null, null, null, null, null)
         val eur = pr.eur
         val usd = pr.usd
         val (baseEur, source) = when {
-            // Graderade kort är ofta värda mycket mer än råa – lita då hellre på Claudes uppskattning.
+            // Graderade kort är ofta värda mycket mer än råa – lita då hellre på en uppskattning.
             wanted.graded != null && wanted.estimatedValueEur != null -> wanted.estimatedValueEur to "claude"
             eur != null -> eur * factor to "cardmarket"
             usd != null -> usd / rates.usdPerEur * factor to "tcgplayer"

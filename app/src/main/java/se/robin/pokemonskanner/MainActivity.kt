@@ -27,9 +27,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
 
     private lateinit var settings: Settings
-    private lateinit var keyInput: EditText
     private lateinit var tcgInput: EditText
-    private lateinit var modelSpinner: Spinner
     private lateinit var overlayStatus: TextView
     private lateinit var a11yStatus: TextView
     private lateinit var startButton: Button
@@ -64,25 +62,9 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "Pokémon-skanner"; textSize = 26f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.BLACK)
         })
-        root.addView(body("En Pokéboll ligger ovanpå andra appar. Tryck på den och sedan Skanna, så känner Claude igen Pokémonkorten på skärmen och du ser vad de är värda i kronor (Cardmarket-pris)."))
+        root.addView(body("En Pokéboll ligger ovanpå andra appar. Tryck på den och sedan Skanna, så läser appen kortnumren på skärmen (t.ex. 025/198) och visar vad korten är värda i kronor (Cardmarket-pris). Helt gratis – inget konto eller nyckel behövs."))
 
-        root.addView(heading("1. Claude API-nyckel"))
-        root.addView(body("Skapa en nyckel på console.anthropic.com. Den sparas bara i telefonen."))
-        keyInput = EditText(this).apply {
-            hint = "sk-ant-…"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(settings.apiKey)
-        }
-        root.addView(keyInput)
-
-        root.addView(heading("Modell"))
-        modelSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Settings.MODELS.map { it.second })
-            setSelection(Settings.MODELS.indexOfFirst { it.first == settings.model }.coerceAtLeast(0))
-        }
-        root.addView(modelSpinner)
-
-        root.addView(heading("Pokémon TCG API-nyckel (valfri)"))
+        root.addView(heading("1. Pokémon TCG API-nyckel (valfri)"))
         root.addView(body("Behövs inte, men ger fler prisuppslag per dag. Gratis på dev.pokemontcg.io."))
         tcgInput = EditText(this).apply {
             hint = "valfri"; inputType = InputType.TYPE_CLASS_TEXT; setText(settings.tcgApiKey)
@@ -137,15 +119,13 @@ class MainActivity : Activity() {
             setOnClickListener { startService(Intent(this@MainActivity, ScanService::class.java).setAction(ScanService.ACTION_STOP)) }
         })
 
-        root.addView(body("\nPriserna är Cardmarkets trendpris omräknat till kronor och justerat för skick. Graderade kort värderas med Claudes egen uppskattning. Varje skanning kostar några ören till någon krona i API-avgift beroende på modell.").apply { textSize = 12f })
+        root.addView(body("\nPriserna är Cardmarkets trendpris omräknat till kronor och justerat för skick. Står skicket inte i annonsen används Near Mint-pris. Allt är gratis: textigenkänningen sker i telefonen och priserna kommer från pokemontcg.io.").apply { textSize = 12f })
 
         return ScrollView(this).apply { addView(root); setBackgroundColor(Color.WHITE); isFillViewport = true }
     }
 
     private fun save() {
-        settings.apiKey = keyInput.text.toString()
         settings.tcgApiKey = tcgInput.text.toString()
-        settings.model = Settings.MODELS[modelSpinner.selectedItemPosition.coerceAtLeast(0)].first
     }
 
     private fun refreshStatus() {
@@ -172,7 +152,6 @@ class MainActivity : Activity() {
 
     private fun start() {
         save()
-        if (settings.apiKey.isBlank()) { toast("Lägg in din Claude API-nyckel först."); return }
         if (!AndroidSettings.canDrawOverlays(this)) { toast("Tillåt visning över andra appar först."); return }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)

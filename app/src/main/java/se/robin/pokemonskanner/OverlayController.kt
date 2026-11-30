@@ -21,7 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import se.robin.pokemonskanner.core.ClaudeClient
+import se.robin.pokemonskanner.core.FreeScanner
 import se.robin.pokemonskanner.core.ListingPrice
 import se.robin.pokemonskanner.core.PriceLookup
 import se.robin.pokemonskanner.core.PricedCard
@@ -31,7 +31,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** Det som skickas till Claude: skärmbild (JPEG, base64) och/eller text som syns på skärmen. */
+/** Det som läses från skärmen: skärmbild (JPEG, base64) och/eller text som syns på skärmen. */
 class Capture(val jpegBase64: String?, val screenText: String)
 
 /** Var skärmen hämtas ifrån: tillgänglighetstjänsten eller skärminspelningen. */
@@ -235,32 +235,38 @@ class OverlayController(
             showMessage(source.unavailableMessage())
             return
         }
-        showStatus("Claude letar efter kort…")
+        showStatus("Läser texten på skärmen…")
         Thread { runScan(cap) }.start()
     }
 
     private fun runScan(cap: Capture) {
         try {
-            val result = ClaudeClient.identifyCards(settings.apiKey, settings.model, cap.jpegBase64, cap.screenText)
-            if (result.cards.isEmpty()) {
-                main.post { busy = false; showResults(emptyList(), result.lotNotes, null) }
-                return
-            }
-            main.post { showStatus("Hittade ${result.cards.size} kort. Hämtar priser…") }
-            val rates = settings.rates()
-            val priced = result.cards.map { PriceLookup.price(it, settings.tcgApiKey, rates) }
-            val listing = result.listing?.let { l -> PriceLookup.listingSek(l, rates)?.let { (price, ship) -> Listing(l, price, ship) } }
-            // Spara i prishistoriken.
-            try {
-                val db = HistoryDb(ctx)
-                val time = System.currentTimeMillis()
-                db.saveScan(priced, time)
-                listing?.let { db.saveListing(time, it.source.title, it.source.type, it.priceSek, it.shippingSek, priced.sumOf { p -> (p.valueSek ?: 0.0) * p.card.quantity }) }
-            } catch (_: Exception) {}
-            main.post { busy = false; showResults(priced, result.lotNotes, listing) }
+            runFreeScan(cap)
         } catch (e: Exception) {
             main.post { busy = false; showMessage(e.message ?: "Något gick fel.") }
         }
+    }
+
+    /** Gratisläget: textigenkänning i telefonen + kortnummer → pokemontcg.io. */
+    private fun runFreeScan(cap: Capture) {
+        val ocr = cap.jpegBase64?.let { try { TextOcr.recognize(it) } catch (_: Exception) { "" } } ?: ""
+        val text = listOf(cap.screenText, ocr).filter { it.isNotBlank() }.joinToString("\n")
+        main.post { showStatus("Slår upp korten…") }
+        val rates = settings.rates()
+        val r = FreeScanner.scan(text, settings.tcgApiKey, rates)
+        finish(r.cards, r.notes, r.listing, rates)
+    }
+
+    private fun finish(priced: List<PricedCard>, notes: String, listingRaw: ListingPrice?, rates: PriceLookup.Rates) {
+        val listing = listingRaw?.let { l -> PriceLookup.listingSek(l, rates)?.let { (price, ship) -> Listing(l, price, ship) } }
+        // Spara i prishistoriken.
+        if (priced.isNotEmpty()) try {
+            val db = HistoryDb(ctx)
+            val time = System.currentTimeMillis()
+            db.saveScan(priced, time)
+            listing?.let { db.saveListing(time, it.source.title, it.source.type, it.priceSek, it.shippingSek, priced.sumOf { p -> (p.valueSek ?: 0.0) * p.card.quantity }) }
+        } catch (_: Exception) {}
+        main.post { busy = false; showResults(priced, notes, listing) }
     }
 
     // ---------- Paneler ----------
@@ -445,7 +451,7 @@ class OverlayController(
         val sourceLabel = when (p.source) {
             "cardmarket" -> "Cardmarket trend" + (p.trendEur?.let { " %.2f €".format(Locale("sv", "SE"), it) } ?: "")
             "tcgplayer" -> "TCGplayer (USD)"
-            "claude" -> "Claudes uppskattning"
+            "claude" -> "Uppskattning"
             else -> "Inget pris hittat"
         }
         val warn = if (k.confidence in 0.01..0.59) " · osäker träff" else ""

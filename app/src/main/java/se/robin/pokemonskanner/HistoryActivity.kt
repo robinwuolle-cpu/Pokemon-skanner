@@ -204,7 +204,7 @@ class HistoryActivity : Activity() {
                 addView(cell(r.trendEur?.let { "%.2f".format(sv, it) } ?: "–"))
                 addView(cell(r.avg7Eur?.let { "%.2f".format(sv, it) } ?: "–"))
                 addView(cell(r.avg30Eur?.let { "%.2f".format(sv, it) } ?: "–"))
-                addView(cell(when (r.source) { "cardmarket" -> "Cardmarket"; "tcgplayer" -> "TCGplayer"; "claude" -> "Claude"; else -> "–" }, color = Color.GRAY))
+                addView(cell(when (r.source) { "cardmarket" -> "Cardmarket"; "tcgplayer" -> "TCGplayer"; "claude" -> "Uppskattning"; else -> "–" }, color = Color.GRAY))
             })
         }
         root.addView(HorizontalScrollView(this).apply { addView(table) })
