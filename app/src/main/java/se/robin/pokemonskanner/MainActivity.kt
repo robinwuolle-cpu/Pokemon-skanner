@@ -162,10 +162,10 @@ class MainActivity : ComponentActivity() {
         root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
         // Tips om "Ringa in och sök" tills appen är vald som digital assistent.
-        assistBanner = ui.text("Sök på det du tittar på i Vinted, Tradera m.fl.: gör appen till din digitala assistent och håll in sidoknappen. Tryck här →", 13f, false, Color.WHITE).apply {
+        assistBanner = ui.text("", 13f, false, Color.WHITE).apply {
             setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = ui.pill(Color.argb(210, 228, 32, 40), 14)
-            setOnClickListener { showAssistantSetup() }
+            background = ui.pill(Color.argb(220, 228, 32, 40), 14)
+            setOnClickListener { onBannerTap() }
             visibility = View.GONE
         }
         root.addView(assistBanner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        assistBanner.visibility = if (AssistSession.isAssistant(this)) View.GONE else View.VISIBLE
+        updateBanner()
         if (camera == null && hasCamera()) { permissionBox.visibility = View.GONE; startCamera() }
     }
 
@@ -539,13 +539,41 @@ class MainActivity : ComponentActivity() {
 
     private fun openHistory() = startActivity(Intent(this, HistoryActivity::class.java))
 
+    /** Två steg för Pokébollen: 1) digital assistent, 2) visa över andra appar. */
+    private fun updateBanner() {
+        val assistant = AssistSession.isAssistant(this)
+        val overlay = BallOverlay.canShow(this)
+        assistBanner.text = when {
+            !assistant -> "Pokébollen, steg 1 av 2: välj Pokémon-skanner som digital assistent, så kan bollen läsa hela sidan du tittar på. Tryck här →"
+            !overlay -> "Pokébollen, steg 2 av 2: tillåt \"Visa över andra appar\" så syns bollen ovanpå Vinted, Tradera m.fl. Tryck här →"
+            else -> ""
+        }
+        assistBanner.visibility = if (assistant && overlay) View.GONE else View.VISIBLE
+        if (assistant && overlay) AssistService.instance?.refreshBall()
+    }
+
+    private fun onBannerTap() {
+        if (!AssistSession.isAssistant(this)) { showAssistantSetup(); return }
+        if (!BallOverlay.canShow(this)) {
+            val xiaomi = android.os.Build.MANUFACTURER.equals("Xiaomi", true) || android.os.Build.MANUFACTURER.equals("Redmi", true) || android.os.Build.MANUFACTURER.equals("POCO", true)
+            val extra = if (xiaomi) "\n\nXiaomi: slå också på \"Visa popup-fönster när appen körs i bakgrunden\" under Appbehörigheter → Andra behörigheter." else ""
+            AlertDialog.Builder(this).setTitle("Visa Pokébollen")
+                .setMessage("Slå på Pokémon-skanner i listan \"Visa över andra appar\" och gå sedan tillbaka hit.$extra")
+                .setPositiveButton("Öppna inställningen") { _, _ ->
+                    try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+                    catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+                }
+                .setNegativeButton("Inte nu", null).show()
+        }
+    }
+
     private fun showAssistantSetup() {
-        val msg = "Då fungerar appen som \"Ringa in och sök\": när du tittar på en annons håller du in sidoknappen " +
-            "(eller sveper in från ett nedre hörn). Skärmen fryses, appen söker direkt och du kan ringa in kortet med fingret.\n\n" +
+        val msg = "Då kan Pokébollen läsa hela sidan du tittar på – med Androids egen assistent-funktion, samma som Gemini använder. " +
+            "Ingen skärminspelning, och Android håller bollen igång.\n\n" +
             "1. Tryck Öppna inställningar.\n" +
             "2. Välj Digital assistent-app (Samsung: Appar → Välj standardappar → Digital assistent-app; Xiaomi: Ytterligare inställningar → Assistent).\n" +
             "3. Välj Pokémon-skanner och slå på \"Analysera text på skärmen\" och \"Använd skärmbild\".\n\n" +
-            "Samsung: kolla att sidoknappen (Inställningar → Avancerade funktioner → Sidoknapp → Håll intryckt) är satt på Digital assistent.\n\n" +
+            "Extra: att hålla in sidoknappen gör samma sak som att trycka på bollen (Samsung: Avancerade funktioner → Sidoknapp → Digital assistent).\n\n" +
             "Du kan alltid byta tillbaka till Gemini på samma ställe."
         AlertDialog.Builder(this).setTitle("Sök på skärmen")
             .setMessage(msg)
@@ -561,13 +589,19 @@ class MainActivity : ComponentActivity() {
             append("• Rikta kameran mot kortet. När numret längst ner (t.ex. 146/128) syns visas priset direkt.\n")
             append("• Tryck på Pokébollen för att läsa noggrant – då känns kortet igen på namnet också.\n")
             append("• Nyp för att zooma. ⚡ tänder ficklampan.\n")
-            append("• Sök på skärmen: gör appen till digital assistent (se den röda rutan) och håll in sidoknappen när du ser en annons. Ringa in kortet med fingret.\n")
+            append("• Pokébollen: tryck på den när du ser en annons så läses hela sidan. Dra den vart du vill. Vill du bara söka på ett kort, ringa in det med fingret.\n")
             append("• Eller håll fingret på en bild / dela annonslänken → Pokémon-skanner, eller välj en bild under Bild.\n")
             append("• Skriv annonspriset i resultatet så ser du om det är ett fynd.\n\n")
             append("Priser: Cardmarket via pokemontcg.io, omräknat till kronor. Gratis, inget konto.")
             if (crash != null) append("\n\nSenaste fel:\n${crash.take(1200)}")
         }
         val b = AlertDialog.Builder(this).setTitle("Pokémon-skanner").setMessage(msg).setPositiveButton("Ok", null)
+        val on = BallOverlay.enabled(this)
+        b.setNegativeButton(if (on) "Göm Pokébollen" else "Visa Pokébollen") { _, _ ->
+            BallOverlay.setEnabled(this, !on)
+            AssistService.instance?.refreshBall()
+            updateBanner()
+        }
         if (crash != null) b.setNeutralButton("Rensa fel") { _, _ -> CrashLog.clear(this) }
         b.show()
     }

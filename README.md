@@ -17,6 +17,18 @@ ingen skärminspelning, ingen tillgänglighetstjänst och inget som ligger ovanp
    **Xiaomi:** tillåt installation från okända källor när du blir tillfrågad.
 4. Öppna appen och tryck **Tillåt** när den frågar om kameran. Klart.
 
+## Pokébollen – tryck så läses hela sidan
+
+En Pokéboll ligger ovanpå Vinted, Tradera, Blocket eller webbläsaren. **Tryck på den** så läser appen hela
+sidan du tittar på (skärmbild + all text på skärmen) och visar korten med pris. Dra bollen vart du vill;
+nära kanten glider den in till hälften. Appen visar två röda steg första gången:
+
+1. Välj Pokémon-skanner som **digital assistent** (ger bollen rätt att läsa skärmen, samma väg som Gemini).
+2. Tillåt **Visa över andra appar** (så syns bollen). Xiaomi: slå också på *Visa popup-fönster när appen körs i bakgrunden*.
+
+Bollen bor i assistenttjänsten som Android själv håller igång, så den stängs inte av batterisparläget.
+Den kan gömmas under ⓘ.
+
 ## Sök på skärmen (som "Ringa in och sök")
 
 Gör appen till telefonens **digitala assistent** en gång: tryck på den röda rutan i appen →

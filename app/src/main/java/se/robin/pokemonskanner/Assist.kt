@@ -21,7 +21,53 @@ import java.io.FileOutputStream
  * "Ringa in och sök" använder. När man håller in sidoknappen (eller sveper från
  * nedre hörnet) ger Android appen en skärmbild och texten som syns på skärmen.
  */
-class AssistService : VoiceInteractionService()
+class AssistService : VoiceInteractionService() {
+    private val main = Handler(Looper.getMainLooper())
+    private var ball: BallOverlay? = null
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            try { ball?.ensureShown() } catch (e: Exception) { CrashLog.save(this@AssistService, e) }
+            main.postDelayed(this, 3000)
+        }
+    }
+
+    override fun onReady() {
+        super.onReady()
+        instance = this
+        ball = BallOverlay(this) { scanScreen() }
+        main.post(watchdog)
+    }
+
+    override fun onShutdown() {
+        main.removeCallbacks(watchdog)
+        ball?.hide()
+        ball = null
+        if (instance === this) instance = null
+        super.onShutdown()
+    }
+
+    /** Pokébollen: be Android om skärmbild + skärmtext, precis som när sidoknappen hålls in. */
+    fun scanScreen() {
+        ball?.setHidden(true)
+        main.postDelayed({
+            try {
+                showSession(Bundle().apply { putBoolean("ball", true) },
+                    VoiceInteractionSession.SHOW_WITH_ASSIST or VoiceInteractionSession.SHOW_WITH_SCREENSHOT)
+            } catch (e: Exception) {
+                CrashLog.save(this, e)
+            }
+        }, 150)
+        main.postDelayed({ ball?.setHidden(false) }, 1500)
+    }
+
+    /** Visa/göm bollen direkt (anropas från appen när inställningen ändras). */
+    fun refreshBall() = ball?.ensureShown()
+
+    companion object {
+        @Volatile var instance: AssistService? = null
+    }
+}
 
 class AssistSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = AssistSession(this)
