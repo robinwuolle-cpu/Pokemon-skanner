@@ -308,19 +308,8 @@ class ScanService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addBubble() {
-        val size = dp(58)
-        val view = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.WHITE)
-                setStroke(dp(3), Color.rgb(220, 30, 40))
-            }
-            elevation = dp(6).toFloat()
-            addView(ImageView(this@ScanService).apply {
-                setImageResource(R.mipmap.ic_launcher)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, FrameLayout.LayoutParams(size - dp(16), size - dp(16), Gravity.CENTER))
-        }
+        val size = dp(60)
+        val view = PokeballView(this).apply { elevation = dp(6).toFloat() }
         val params = WindowManager.LayoutParams(
             size, size, overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -374,15 +363,27 @@ class ScanService : Service() {
         bubbleParams = params
     }
 
+    /** Hur stor del av bollen som göms bakom kanten när den läggs mot en sida. */
+    private val hiddenPart = 0.6
+
+    /** Bollen får flyttas fritt, och som mest gömmas till 60 % bakom vänster/höger kant. */
     private fun clampBubble(p: WindowManager.LayoutParams) {
         val (w, h) = screenSize()
-        p.x = p.x.coerceIn(0, max(0, w - p.width))
+        val hide = (p.width * hiddenPart).toInt()
+        p.x = p.x.coerceIn(-hide, max(-hide, w - p.width + hide))
         p.y = p.y.coerceIn(0, max(0, h - p.height))
     }
 
+    /**
+     * Släpps bollen nära vänster eller höger kant glider den in så att ungefär
+     * 60 % döljs bakom kanten. Annars stannar den exakt där man släppte den.
+     */
     private fun snapToEdge(p: WindowManager.LayoutParams) {
         val (w, _) = screenSize()
-        p.x = if (p.x + p.width / 2 < w / 2) 0 else w - p.width
+        val hide = (p.width * hiddenPart).toInt()
+        val zone = p.width / 2
+        if (p.x < zone) p.x = -hide
+        else if (p.x + p.width > w - zone) p.x = w - p.width + hide
     }
 
     private fun onBubbleTap() {

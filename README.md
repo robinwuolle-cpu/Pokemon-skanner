@@ -36,8 +36,8 @@ Samma prompt och prislogik som Chrome-tillägget `pokemon-kortvarderare`.
 4. Öppna Tradera, Blocket, Vinted, Facebook eller vad du vill. Tryck på bubblan.
    Efter några sekunder visas korten och värdet. Tryck på ett kort för att öppna det på Cardmarket.
 
-- **Dra** bubblan för att flytta den (den fäster mot kanten).
-- **Håll inne** bubblan för meny: senaste resultat eller stäng av bubblan.
+- **Dra** Pokébollen vart du vill. Släpper du den nära vänster eller höger kant glider den in så att ungefär 60 % göms bakom kanten. Tryck på den som vanligt för att skanna.
+- **Håll inne** bollen för meny: senaste resultat eller stäng av bubblan.
 - Bubblan kan också stängas från notisen.
 
 Skärminspelningen måste godkännas igen varje gång bubblan startas (det kräver Android).
