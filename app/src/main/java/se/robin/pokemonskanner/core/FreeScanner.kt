@@ -159,15 +159,24 @@ object FreeScanner {
         val wantedTotal = findNumbers(text).firstNotNullOfOrNull { it.second?.toIntOrNull() }
         val wantedNumber = findNumbers(text).firstOrNull()?.first?.trimStart('0')
         val alts = mutableListOf<JSONObject>()
+        var failures = 0
         for (name in names) {
             val q = name.replace("\"", "")
-            val hits = try { PriceLookup.search("name:\"$q\"", tcgApiKey) } catch (_: Exception) { emptyList() }
+            var hits = try { TcgDex.byName(q, wantedNumber, wantedTotal) } catch (_: Exception) { failures++; emptyList() }
+            if (hits.isEmpty()) hits = try { PriceLookup.search("name:\"$q\"", tcgApiKey) } catch (_: Exception) { failures++; emptyList() }
             if (hits.isNotEmpty()) {
                 alts += hits
                 if (alts.size >= 8) break
             }
         }
-        if (alts.isEmpty()) return r
+        if (alts.isEmpty()) {
+            val why = when {
+                failures > 0 && failures >= names.size -> "Kunde inte nå kortdatabasen. Kontrollera att du är uppkopplad och försök igen."
+                names.isEmpty() && findNumbers(text).isEmpty() -> "Kunde inte läsa varken kortets namn eller nummer. Gå närmare så att texten syns skarpt."
+                else -> "Kunde inte hitta kortet (läste: ${names.take(3).joinToString(", ").ifBlank { "–" }})."
+            }
+            return Result(emptyList(), why, r.listing)
+        }
         val cond = condition(text)
         val variant = variant(text)
         // Kort med rätt nummer eller samma setstorlek först, annars nyast först (API:t sorterar redan så).
@@ -177,7 +186,12 @@ object FreeScanner {
             if (wantedTotal != null && c.optJSONObject("set")?.optInt("printedTotal") == wantedTotal) s += 1
             s
         }.take(8)
-        val priced = sorted.map { m ->
+        // Rätt namn och rätt nummer = säker träff, inget behov att välja.
+        val sure = sorted.firstOrNull { c ->
+            wantedNumber != null && c.optString("number").trimStart('0') == wantedNumber &&
+                (wantedTotal == null || c.optJSONObject("set")?.optInt("printedTotal") == wantedTotal)
+        }
+        val priced = (if (sure != null) listOf(sure) else sorted).map { m ->
             PriceLookup.priceMatched(
                 FoundCard(
                     name = m.optString("name"), nameEn = m.optString("name"),
@@ -185,11 +199,12 @@ object FreeScanner {
                     setCode = m.optJSONObject("set")?.optString("ptcgoCode") ?: "",
                     number = m.optString("number"), language = "", variant = variant,
                     condition = if (cond == "okänt") "NM" else cond, graded = null, quantity = 1,
-                    confidence = 0.4, estimatedValueEur = null, notes = "",
+                    confidence = if (sure != null) 0.8 else 0.4, estimatedValueEur = null, notes = "",
                 ), m, rates
             )
         }
-        val note = "Kortnumret gick inte att läsa (eller finns inte i databasen än), men namnet ${sorted.first().optString("name")} hittades. Tryck på rätt kort nedan."
+        if (sure != null) return Result(priced, "", r.listing)
+        val note = "Hittade ${sorted.first().optString("name")}. Tryck på rätt version nedan (numret längst ner på kortet visar vilken)."
         return Result(emptyList(), note, r.listing, priced)
     }
 
@@ -208,7 +223,8 @@ object FreeScanner {
             val numberQuery = num.trimStart('0').ifEmpty { num }.let { if (it.first().isDigit()) it else num }
             val q = if (total != null && total.all { it.isDigit() } && num.first().isDigit())
                 "number:$numberQuery set.printedTotal:$total" else "number:$numberQuery"
-            val candidates = try { PriceLookup.search(q, tcgApiKey) } catch (_: Exception) { emptyList() }
+            var candidates = try { TcgDex.byNumber(num, total) } catch (_: Exception) { emptyList() }
+            if (candidates.isEmpty()) candidates = try { PriceLookup.search(q, tcgApiKey) } catch (_: Exception) { emptyList() }
             if (candidates.isEmpty()) { unmatched++; continue }
             val scored = candidates.map { it to nameScore(it.optString("name"), normText) }
             val best = scored.maxByOrNull { it.second }!!
@@ -239,7 +255,7 @@ object FreeScanner {
         }
 
         val notes = buildList {
-            if (numbers.isEmpty()) add("Hittade inga kortnummer (t.ex. 025/198) på skärmen. Gratisläget behöver numret – öppna annonsens text eller zooma in på kortets nedre hörn och skanna igen.")
+            if (numbers.isEmpty()) add("Kortnumret syntes inte.")
             else if (unmatched > 0) add("$unmatched nummer kunde inte kopplas till ett kort.")
             if (cards.any { it.card.notes.isNotEmpty() }) add("Skicket stod inte i texten, så Near Mint-pris används.")
         }.joinToString(" ")

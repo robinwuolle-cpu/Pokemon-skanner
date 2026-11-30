@@ -17,7 +17,25 @@ ingen skärminspelning, ingen tillgänglighetstjänst och inget som ligger ovanp
    **Xiaomi:** tillåt installation från okända källor när du blir tillfrågad.
 4. Öppna appen och tryck **Tillåt** när den frågar om kameran. Klart.
 
-## Använda
+## Sök på skärmen (som "Ringa in och sök")
+
+Gör appen till telefonens **digitala assistent** en gång: tryck på den röda rutan i appen →
+**Öppna inställningar** → *Digital assistent-app* → **Pokémon-skanner**, och slå på
+*Analysera text på skärmen* och *Använd skärmbild*. (Samsung: Inställningar → Appar → Välj standardappar.
+Kolla också att sidoknappens *Håll intryckt* är satt på digital assistent.)
+
+Sedan: när du tittar på en annons i Vinted, Tradera, Blocket eller webbläsaren, **håll in sidoknappen**
+(eller svep in från ett nedre hörn). Skärmen fryses och appen söker direkt på det som syns. **Ringa in
+kortet med fingret** för att söka bara på det. Det är Androids officiella assistent-funktion – samma som
+Gemini använder – så ingen skärminspelning eller tillgänglighetstjänst behövs. Du kan byta tillbaka till
+Gemini när du vill.
+
+Du kan också **dela en annonslänk** eller hålla fingret på en bild → **Dela → Pokémon-skanner**.
+
+Korten slås upp i **TCGdex** (gratis, får nya set snabbt, Cardmarket-priser) och i pokemontcg.io som reserv.
+Syns inte numret känns kortet igen på namnet och du får välja rätt version.
+
+## Kameraläge
 
 - **Rikta kameran mot kortet.** Håll det inom ramen så att numret längst ner syns. Priset dyker upp av sig självt.
 - **Pokébollen** (knappen i mitten) läser bilden noggrant, och känner då igen kortet på namnet också

@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var sheetContent: FrameLayout
     private lateinit var permissionBox: LinearLayout
     private lateinit var torchButton: TextView
+    private lateinit var assistBanner: TextView
 
     private var camera: Camera? = null
     private var cameraStarting = false
@@ -159,6 +160,17 @@ class MainActivity : ComponentActivity() {
         top.addView(torchButton)
         top.addView(roundIcon("ⓘ") { showInfo() })
         root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+        // Tips om "Ringa in och sök" tills appen är vald som digital assistent.
+        assistBanner = ui.text("Sök på det du tittar på i Vinted, Tradera m.fl.: gör appen till din digitala assistent och håll in sidoknappen. Tryck här →", 13f, false, Color.WHITE).apply {
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = ui.pill(Color.argb(210, 228, 32, 40), 14)
+            setOnClickListener { showAssistantSetup() }
+            visibility = View.GONE
+        }
+        root.addView(assistBanner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
+            topMargin = dp(84); leftMargin = dp(16); rightMargin = dp(16)
+        })
 
         // Nederst: tips, galleri – Pokéboll – historik.
         val bottom = LinearLayout(this).apply {
@@ -266,6 +278,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        assistBanner.visibility = if (AssistSession.isAssistant(this)) View.GONE else View.VISIBLE
         if (camera == null && hasCamera()) { permissionBox.visibility = View.GONE; startCamera() }
     }
 
@@ -335,7 +348,7 @@ class MainActivity : ComponentActivity() {
         lastKey = key
         val failedAt = recentlyFailed[key]
         if (failedAt != null && System.currentTimeMillis() - failedAt < 8000) {
-            setHint("Hittade $key men inget kort i databasen. Tryck på Pokébollen för att läsa namnet.")
+            setHint("Hittade inte $key. Tryck på Pokébollen för att läsa noggrant.")
             return
         }
         // Samma nummer i två bildrutor i rad = säker läsning.
@@ -345,8 +358,8 @@ class MainActivity : ComponentActivity() {
             showFrozen(frame)
             showSheet(panel.progress("Hittade $key – hämtar priset…"))
         }
-        val r = try { FreeScanner.scanText(text, "", settings.rates()) } catch (e: Exception) { CrashLog.save(this, e); null }
-        if (r == null || r.cards.isEmpty()) {
+        val r = try { FreeScanner.scan("", lines, "", settings.rates()) } catch (e: Exception) { CrashLog.save(this, e); null }
+        if (r == null || (r.cards.isEmpty() && r.alternatives.isEmpty())) {
             recentlyFailed[key] = System.currentTimeMillis()
             main.post { if (mode == Mode.BUSY) backToLive() }
             return
@@ -526,6 +539,21 @@ class MainActivity : ComponentActivity() {
 
     private fun openHistory() = startActivity(Intent(this, HistoryActivity::class.java))
 
+    private fun showAssistantSetup() {
+        val msg = "Då fungerar appen som \"Ringa in och sök\": när du tittar på en annons håller du in sidoknappen " +
+            "(eller sveper in från ett nedre hörn). Skärmen fryses, appen söker direkt och du kan ringa in kortet med fingret.\n\n" +
+            "1. Tryck Öppna inställningar.\n" +
+            "2. Välj Digital assistent-app (Samsung: Appar → Välj standardappar → Digital assistent-app; Xiaomi: Ytterligare inställningar → Assistent).\n" +
+            "3. Välj Pokémon-skanner och slå på \"Analysera text på skärmen\" och \"Använd skärmbild\".\n\n" +
+            "Samsung: kolla att sidoknappen (Inställningar → Avancerade funktioner → Sidoknapp → Håll intryckt) är satt på Digital assistent.\n\n" +
+            "Du kan alltid byta tillbaka till Gemini på samma ställe."
+        AlertDialog.Builder(this).setTitle("Sök på skärmen")
+            .setMessage(msg)
+            .setPositiveButton("Öppna inställningar") { _, _ -> AssistSession.openAssistantSettings(this) }
+            .setNegativeButton("Inte nu", null)
+            .show()
+    }
+
     private fun showInfo() {
         val crash = CrashLog.last(this)
         val msg = buildString {
@@ -533,7 +561,8 @@ class MainActivity : ComponentActivity() {
             append("• Rikta kameran mot kortet. När numret längst ner (t.ex. 146/128) syns visas priset direkt.\n")
             append("• Tryck på Pokébollen för att läsa noggrant – då känns kortet igen på namnet också.\n")
             append("• Nyp för att zooma. ⚡ tänder ficklampan.\n")
-            append("• I Vinted, Tradera, Blocket m.fl.: spara annonsbilden eller ta en skärmdump, tryck Dela → Pokémon-skanner, eller välj bilden under Bild.\n")
+            append("• Sök på skärmen: gör appen till digital assistent (se den röda rutan) och håll in sidoknappen när du ser en annons. Ringa in kortet med fingret.\n")
+            append("• Eller håll fingret på en bild / dela annonslänken → Pokémon-skanner, eller välj en bild under Bild.\n")
             append("• Skriv annonspriset i resultatet så ser du om det är ett fynd.\n\n")
             append("Priser: Cardmarket via pokemontcg.io, omräknat till kronor. Gratis, inget konto.")
             if (crash != null) append("\n\nSenaste fel:\n${crash.take(1200)}")
