@@ -1,12 +1,11 @@
 # Pokémon-skanner (Android)
 
-Fungerar som Google Lens för Pokémon-kort: öppna appen, rikta kameran mot kortet, och så fort
-kortnumret (t.ex. `146/128`) syns i bilden slås kortet upp och priset visas längst ner – Cardmarkets
-trendpris och 7/30-dagarssnitt omräknat till kronor.
+En Pokéboll som ligger ovanpå andra appar. Tryck på den när du tittar på en annons så läser appen
+kortets namn och nummer på skärmen och visar ungefär vad kortet är värt, med priser från Cardmarket,
+TCGplayer, PriceCharting och sålda eBay-annonser omräknade till kronor.
 
 **Helt gratis:** inget konto, ingen API-nyckel och ingen AI-tjänst. Textigenkänningen
-(Google ML Kit) körs i telefonen och bilden lämnar aldrig enheten. Appen behöver bara kameran –
-ingen skärminspelning, ingen tillgänglighetstjänst och inget som ligger ovanpå andra appar.
+(Google ML Kit) körs i telefonen och skärmbilden lämnar aldrig enheten.
 
 ## Installera
 
@@ -15,7 +14,7 @@ ingen skärminspelning, ingen tillgänglighetstjänst och inget som ligger ovanp
 3. **Samsung:** tryck **Inställningar → Tillåt från denna källa** och sedan **Installera**. Om
    *Automatisk blockering* är på måste den stängas av tillfälligt. Varnar Play Protect: **Mer information → Installera ändå**.
    **Xiaomi:** tillåt installation från okända källor när du blir tillfrågad.
-4. Öppna appen och tryck **Tillåt** när den frågar om kameran. Klart.
+4. Öppna appen och gör de två stegen som visas (se nedan).
 
 ## Pokébollen
 
