@@ -86,8 +86,10 @@ object PriceLookup {
     private fun JSONObject.num(key: String): Double? =
         if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() && it > 0 } else null
 
-    /** Returnerar (trendEur, usd, cardmarketUrl) utifrån variant. */
-    fun priceFor(card: JSONObject, wanted: FoundCard): Triple<Double?, Double?, String?> {
+    data class Prices(val eur: Double?, val avg7: Double?, val avg30: Double?, val usd: Double?, val url: String?)
+
+    /** Plockar ut priserna utifrån variant. */
+    fun priceFor(card: JSONObject, wanted: FoundCard): Prices {
         val variant = wanted.variant.lowercase()
         val isReverse = variant.contains("reverse")
         val isFirst = variant.contains("1st") || variant.contains("first")
@@ -97,6 +99,8 @@ object PriceLookup {
         var eur = if (isReverse) cm.num("reverseHoloTrend") ?: cm.num("reverseHoloAvg30")
         else cm.num("trendPrice") ?: cm.num("avg30") ?: cm.num("averageSellPrice")
         if (eur == null) eur = cm.num("trendPrice") ?: cm.num("averageSellPrice") ?: cm.num("avg30")
+        val avg7 = if (isReverse) cm.num("reverseHoloAvg7") ?: cm.num("avg7") else cm.num("avg7")
+        val avg30 = if (isReverse) cm.num("reverseHoloAvg30") ?: cm.num("avg30") else cm.num("avg30")
 
         val tp = card.optJSONObject("tcgplayer")?.optJSONObject("prices") ?: JSONObject()
         val keys = tp.keys().asSequence().toList()
@@ -107,7 +111,7 @@ object PriceLookup {
         if (key == null) key = (listOf("normal", "holofoil", "reverseHolofoil") + keys).firstOrNull { tp.has(it) }
         val usd = key?.let { tp.optJSONObject(it) }?.let { it.num("market") ?: it.num("mid") }
 
-        return Triple(eur, usd, cmObj?.optString("url")?.ifBlank { null })
+        return Prices(eur, avg7, avg30, usd, cmObj?.optString("url")?.ifBlank { null })
     }
 
     /** Växelkurser från Frankfurter (ECB). Reservvärden om det inte går. */
@@ -124,7 +128,9 @@ object PriceLookup {
             else -> CONDITION_FACTOR[wanted.condition.uppercase()] ?: 0.85
         }
         val match = try { findCard(wanted, tcgApiKey) } catch (_: Exception) { null }
-        val (eur, usd, url) = if (match != null) priceFor(match, wanted) else Triple(null, null, null)
+        val pr = if (match != null) priceFor(match, wanted) else Prices(null, null, null, null, null)
+        val eur = pr.eur
+        val usd = pr.usd
         val (baseEur, source) = when {
             // Graderade kort är ofta värda mycket mer än råa – lita då hellre på Claudes uppskattning.
             wanted.graded != null && wanted.estimatedValueEur != null -> wanted.estimatedValueEur to "claude"
@@ -139,10 +145,13 @@ object PriceLookup {
             matchedSet = match?.optJSONObject("set")?.optString("name"),
             matchedNumber = match?.optString("number"),
             trendEur = eur,
+            avg7Eur = pr.avg7,
+            avg30Eur = pr.avg30,
             usd = usd,
             valueSek = baseEur?.let { it * rates.sekPerEur },
             source = source,
-            cardmarketUrl = url,
+            cardmarketUrl = pr.url,
+            sekPerEur = rates.sekPerEur,
         )
     }
 }

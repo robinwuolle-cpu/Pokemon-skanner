@@ -30,10 +30,15 @@ data class PricedCard(
     val matchedSet: String?,
     val matchedNumber: String?,
     val trendEur: Double?,
+    /** Cardmarkets snittpris senaste 7 resp. 30 dagarna (EUR, NM). */
+    val avg7Eur: Double?,
+    val avg30Eur: Double?,
     val usd: Double?,
     /** Värde i SEK per exemplar, justerat för skick. */
     val valueSek: Double?,
     /** "cardmarket", "tcgplayer" eller "claude" (Claudes egen uppskattning). */
     val source: String,
     val cardmarketUrl: String?,
+    /** SEK per EUR vid skanningen. */
+    val sekPerEur: Double,
 )

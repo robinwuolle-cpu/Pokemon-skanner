@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var tcgInput: EditText
     private lateinit var modelSpinner: Spinner
     private lateinit var overlayStatus: TextView
+    private lateinit var a11yStatus: TextView
     private lateinit var startButton: Button
 
     private val isXiaomi = Build.MANUFACTURER.equals("Xiaomi", true) ||
@@ -63,7 +64,7 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "Pokémon-skanner"; textSize = 26f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.BLACK)
         })
-        root.addView(body("En liten bubbla ligger ovanpå andra appar. Tryck på den så tas en skärmdump, Claude känner igen Pokémonkorten och du ser vad de är värda i kronor (Cardmarket-pris)."))
+        root.addView(body("En Pokéboll ligger ovanpå andra appar. Tryck på den och sedan Skanna, så känner Claude igen Pokémonkorten på skärmen och du ser vad de är värda i kronor (Cardmarket-pris)."))
 
         root.addView(heading("1. Claude API-nyckel"))
         root.addView(body("Skapa en nyckel på console.anthropic.com. Den sparas bara i telefonen."))
@@ -90,7 +91,33 @@ class MainActivity : Activity() {
 
         root.addView(Button(this).apply { text = "Spara"; setOnClickListener { save(); toast("Sparat") } })
 
-        root.addView(heading("2. Tillåt bubblan"))
+        root.addView(heading("2. Slå på Pokébollen (rekommenderas)"))
+        root.addView(body("Pokébollen körs som en tillgänglighetstjänst. Då behövs ingen fråga om skärminspelning: tryck på bollen och sedan Skanna. Appen läser bara skärmen när du själv trycker Skanna."))
+        a11yStatus = body("")
+        root.addView(a11yStatus)
+        root.addView(Button(this).apply {
+            text = "Öppna Tillgänglighet"
+            setOnClickListener { startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        })
+        root.addView(body(
+            if (isXiaomi) "Xiaomi: Inställningar → Ytterligare inställningar → Tillgänglighet → Nedladdade appar → Pokémon-skanner → på."
+            else "Samsung: Tillgänglighet → Installerade appar → Pokémon-skanner (Pokébollen) → på."
+        ).apply { textSize = 12f })
+        root.addView(body("Är reglaget grått eller står det \"Begränsad inställning\"? Tryck på knappen nedan, sedan ⋮ uppe till höger → \"Tillåt begränsade inställningar\", och försök igen.").apply { textSize = 12f })
+        root.addView(Button(this).apply {
+            text = "Öppna appinfo"
+            setOnClickListener { startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+        })
+
+        root.addView(heading("3. Prishistorik"))
+        root.addView(body("Varje skanning sparas i telefonen, så att du kan se hur priset på dina kort ändras."))
+        root.addView(Button(this).apply {
+            text = "Visa prishistorik"
+            setOnClickListener { startActivity(Intent(this@MainActivity, HistoryActivity::class.java)) }
+        })
+
+        root.addView(heading("Reserv: skärminspelning"))
+        root.addView(body("Om tillgänglighetstjänsten inte går att slå på kan du köra bollen med skärminspelning i stället. Då frågar Android varje gång bollen startas – välj \"Hela skärmen\"."))
         overlayStatus = body("")
         root.addView(overlayStatus)
         root.addView(Button(this).apply {
@@ -103,13 +130,10 @@ class MainActivity : Activity() {
             root.addView(body("Xiaomi: slå också på \"Visa popup-fönster när appen körs i bakgrunden\" och \"Visa popup-fönster\" under Andra behörigheter."))
             root.addView(Button(this).apply { text = "Öppna Xiaomi-behörigheter"; setOnClickListener { openXiaomiPermissions() } })
         }
-
-        root.addView(heading("3. Starta"))
-        root.addView(body("När Android frågar om skärminspelning: välj \"Hela skärmen\". Sedan ligger bubblan kvar tills du stänger den (håll inne bubblan eller använd notisen)."))
-        startButton = Button(this).apply { text = "Starta skanningsbubblan"; setOnClickListener { start() } }
+        startButton = Button(this).apply { text = "Starta med skärminspelning"; setOnClickListener { start() } }
         root.addView(startButton)
         root.addView(Button(this).apply {
-            text = "Stäng bubblan"
+            text = "Stäng den bollen"
             setOnClickListener { startService(Intent(this@MainActivity, ScanService::class.java).setAction(ScanService.ACTION_STOP)) }
         })
 
@@ -128,7 +152,10 @@ class MainActivity : Activity() {
         val ok = AndroidSettings.canDrawOverlays(this)
         overlayStatus.text = if (ok) "✓ Bubblan får visas över andra appar." else "✗ Appen saknar behörighet att visa bubblan. Tryck på knappen nedan och slå på den."
         overlayStatus.setTextColor(if (ok) Color.rgb(0, 128, 0) else Color.rgb(190, 0, 0))
-        startButton.text = if (ScanService.running) "Starta om skanningsbubblan" else "Starta skanningsbubblan"
+        startButton.text = if (ScanService.running) "Starta om med skärminspelning" else "Starta med skärminspelning"
+        val a11yOn = ScanAccessibilityService.instance != null
+        a11yStatus.text = if (a11yOn) "✓ Pokébollen är på. Byt till valfri app och tryck på bollen." else "✗ Inte påslagen än. Tryck Öppna Tillgänglighet och slå på Pokémon-skanner."
+        a11yStatus.setTextColor(if (a11yOn) Color.rgb(0, 128, 0) else Color.rgb(190, 0, 0))
     }
 
     private fun openXiaomiPermissions() {

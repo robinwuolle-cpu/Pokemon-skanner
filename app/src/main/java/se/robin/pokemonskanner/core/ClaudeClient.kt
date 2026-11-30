@@ -15,7 +15,7 @@ import java.time.Duration
 object ClaudeClient {
 
     private const val SYSTEM_PROMPT = """Du är expert på Pokémon TCG-kort och deras andrahandsvärde.
-Du får en skärmdump från en mobil eller surfplatta. Den kan visa en annons (Tradera, Blocket, Facebook Marketplace, Vinted, eBay osv.), ett flöde, en chatt, kamerabild eller en samling.
+Du får en skärmdump från en mobil eller surfplatta, ofta tillsammans med texten som appen på skärmen visar. Den kan visa en annons (Tradera, Blocket, Facebook Marketplace, Vinted, eBay osv.), ett flöde, en chatt, kamerabild eller en samling.
 Uppgift: identifiera VARJE enskilt Pokémonkort som syns på skärmen, så exakt som möjligt.
 
 Regler:
@@ -53,7 +53,7 @@ Svara ENBART med JSON, utan annan text, enligt detta format:
      * Skickar en skärmdump (JPEG, base64) till Claude och får tillbaka korten.
      * Körs på en bakgrundstråd – anropet blockerar.
      */
-    fun identifyCards(apiKey: String, model: String, jpegBase64: String): ScanResult {
+    fun identifyCards(apiKey: String, model: String, jpegBase64: String?, screenText: String = ""): ScanResult {
         if (apiKey.isBlank()) throw IllegalStateException("Ingen Claude API-nyckel. Lägg in den i appen först.")
 
         val client = AnthropicOkHttpClient.builder()
@@ -65,17 +65,25 @@ Svara ENBART med JSON, utan annan text, enligt detta format:
             .model(model)
             .maxTokens(16000L)
             .system(SYSTEM_PROMPT)
-            .addUserMessageOfContentBlockParams(
-                listOf(
-                    ContentBlockParam.ofImage(
-                        Base64ImageSource.builder()
-                            .mediaType(Base64ImageSource.MediaType.IMAGE_JPEG)
-                            .data(jpegBase64)
-                            .build()
-                    ),
-                    ContentBlockParam.ofText("Här är skärmdumpen. Identifiera Pokémonkorten och svara med JSON."),
-                )
-            )
+            .addUserMessageOfContentBlockParams(buildList {
+                if (jpegBase64 != null) {
+                    add(
+                        ContentBlockParam.ofImage(
+                            Base64ImageSource.builder()
+                                .mediaType(Base64ImageSource.MediaType.IMAGE_JPEG)
+                                .data(jpegBase64)
+                                .build()
+                        )
+                    )
+                }
+                if (screenText.isNotBlank()) {
+                    add(ContentBlockParam.ofText("Text som appen på skärmen visar (rubriker, beskrivning, priser – kan innehålla brus):\n" + screenText))
+                }
+                add(ContentBlockParam.ofText(
+                    if (jpegBase64 != null) "Här är skärmbilden. Identifiera Pokémonkorten och svara med JSON."
+                    else "Ingen bild finns, bara texten ovan. Identifiera Pokémonkorten som texten beskriver och svara med JSON."
+                ))
+            })
 
         // Om modellens säkerhetsfilter skulle neka låter vi API:t välja en reservmodell (finns ej för Haiku).
         if (!model.startsWith("claude-haiku")) {

@@ -1,0 +1,430 @@
+package se.robin.pokemonskanner
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import se.robin.pokemonskanner.core.ClaudeClient
+import se.robin.pokemonskanner.core.PriceLookup
+import se.robin.pokemonskanner.core.PricedCard
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** Det som skickas till Claude: skärmbild (JPEG, base64) och/eller text som syns på skärmen. */
+class Capture(val jpegBase64: String?, val screenText: String)
+
+/** Var skärmen hämtas ifrån: tillgänglighetstjänsten eller skärminspelningen. */
+interface ScreenSource {
+    /** Anropas på huvudtråden medan bollen är dold. callback får anropas på valfri tråd. */
+    fun capture(callback: (Capture?) -> Unit)
+    fun unavailableMessage(): String
+    fun stop()
+}
+
+fun screenSize(wm: WindowManager): Pair<Int, Int> {
+    return if (android.os.Build.VERSION.SDK_INT >= 30) {
+        val b = wm.maximumWindowMetrics.bounds
+        b.width() to b.height()
+    } else {
+        val m = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
+        m.widthPixels to m.heightPixels
+    }
+}
+
+/**
+ * Pokébollen och panelerna ovanpå andra appar. Används både av
+ * tillgänglighetstjänsten (smidigt läge) och av skärminspelningen (reserv).
+ */
+class OverlayController(
+    private val ctx: Context,
+    private val windowType: Int,
+    private val source: ScreenSource,
+) {
+    private val main = Handler(Looper.getMainLooper())
+    private val wm = ctx.getSystemService(WindowManager::class.java)!!
+    private val settings = Settings(ctx)
+
+    private var bubble: View? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var panel: View? = null
+    private var busy = false
+    private var lastResults: View? = null
+
+    private val sek: NumberFormat = NumberFormat.getInstance(Locale("sv", "SE")).apply { maximumFractionDigits = 0 }
+
+    val isShowing get() = bubble != null
+
+    fun show() { if (bubble == null) addBubble() }
+
+    fun hide() {
+        removePanel()
+        bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        bubble = null
+    }
+
+    /** Vid rotation: håll bollen inom skärmen. */
+    fun onConfigurationChanged() {
+        val p = bubbleParams ?: return
+        val b = bubble ?: return
+        clampBubble(p)
+        try { wm.updateViewLayout(b, p) } catch (_: Exception) {}
+    }
+
+    // ---------- Bubblan ----------
+
+    private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
+
+    private fun overlayType() = windowType
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun addBubble() {
+        val size = dp(60)
+        val view = PokeballView(ctx).apply { elevation = dp(6).toFloat() }
+        val params = WindowManager.LayoutParams(
+            size, size, overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = settings.bubbleX
+            y = settings.bubbleY
+        }
+        clampBubble(params)
+
+        val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+        var dragging = false; var downTime = 0L
+        val longPress = Runnable { if (!dragging) onBubbleTap() }
+
+        view.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; startX = params.x; startY = params.y
+                    dragging = false; downTime = System.currentTimeMillis()
+                    main.postDelayed(longPress, 600)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) { dragging = true; main.removeCallbacks(longPress) }
+                    if (dragging) {
+                        params.x = startX + dx.toInt(); params.y = startY + dy.toInt()
+                        clampBubble(params)
+                        wm.updateViewLayout(view, params)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    main.removeCallbacks(longPress)
+                    if (dragging) {
+                        dockedX = null
+                        snapToEdge(params); wm.updateViewLayout(view, params)
+                        settings.bubbleX = params.x; settings.bubbleY = params.y
+                    } else if (System.currentTimeMillis() - downTime < 600) {
+                        onBubbleTap()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> { main.removeCallbacks(longPress); true }
+                else -> false
+            }
+        }
+        wm.addView(view, params)
+        bubble = view
+        bubbleParams = params
+    }
+
+    /** Hur stor del av bollen som göms bakom kanten när den läggs mot en sida. */
+    private val hiddenPart = 0.6
+
+    /** Bollen får flyttas fritt, och som mest gömmas till 60 % bakom vänster/höger kant. */
+    fun clampBubble(p: WindowManager.LayoutParams) {
+        val (w, h) = screenSize(wm)
+        val hide = (p.width * hiddenPart).toInt()
+        p.x = p.x.coerceIn(-hide, max(-hide, w - p.width + hide))
+        p.y = p.y.coerceIn(0, max(0, h - p.height))
+    }
+
+    /**
+     * Släpps bollen nära vänster eller höger kant glider den in så att ungefär
+     * 60 % döljs bakom kanten. Annars stannar den exakt där man släppte den.
+     */
+    private fun snapToEdge(p: WindowManager.LayoutParams) {
+        val (w, _) = screenSize(wm)
+        val hide = (p.width * hiddenPart).toInt()
+        val zone = p.width / 2
+        if (p.x < zone) p.x = -hide
+        else if (p.x + p.width > w - zone) p.x = w - p.width + hide
+    }
+
+    /** Var bollen låg gömd mot kanten innan den gled ut (null = inte gömd). */
+    private var dockedX: Int? = null
+
+    /** Tryck på bollen: den glider ut från kanten och skannermenyn visas. */
+    private fun onBubbleTap() {
+        if (busy) return
+        if (panel != null) { removePanel(); return }
+        // Trycket på bollen stängde nyss panelen (räknades som tryck utanför) – öppna inte igen.
+        if (System.currentTimeMillis() - outsideDismissAt < 700) return
+        val p = bubbleParams
+        val b = bubble
+        if (p != null && b != null) {
+            val (w, _) = screenSize(wm)
+            if (p.x < 0 || p.x + p.width > w) {
+                dockedX = p.x
+                p.x = if (p.x < 0) 0 else w - p.width
+                wm.updateViewLayout(b, p)
+            }
+        }
+        showMenu()
+    }
+
+    /** När menyn/resultatet stängs går bollen tillbaka in mot kanten. */
+    private fun redock() {
+        val x = dockedX ?: return
+        dockedX = null
+        val p = bubbleParams ?: return
+        val b = bubble ?: return
+        p.x = x
+        try { wm.updateViewLayout(b, p) } catch (_: Exception) {}
+    }
+
+    // ---------- Skanning ----------
+
+    fun scan() {
+        if (busy) return
+        busy = true
+        removePanel()
+        // Göm bollen så den inte kommer med på bilden, vänta på en ny bildruta.
+        bubble?.visibility = View.INVISIBLE
+        main.postDelayed({
+            try {
+                source.capture { cap -> main.post { onCaptured(cap) } }
+            } catch (e: Exception) {
+                onCaptured(null)
+            }
+        }, 400)
+    }
+
+    private fun onCaptured(cap: Capture?) {
+        bubble?.visibility = View.VISIBLE
+        if (cap == null || (cap.jpegBase64 == null && cap.screenText.isBlank())) {
+            busy = false
+            showMessage(source.unavailableMessage())
+            return
+        }
+        showStatus("Claude letar efter kort…")
+        Thread { runScan(cap) }.start()
+    }
+
+    private fun runScan(cap: Capture) {
+        try {
+            val result = ClaudeClient.identifyCards(settings.apiKey, settings.model, cap.jpegBase64, cap.screenText)
+            if (result.cards.isEmpty()) {
+                main.post { busy = false; showResults(emptyList(), result.lotNotes) }
+                return
+            }
+            main.post { showStatus("Hittade ${result.cards.size} kort. Hämtar priser…") }
+            val rates = settings.rates()
+            val priced = result.cards.map { PriceLookup.price(it, settings.tcgApiKey, rates) }
+            // Spara i prishistoriken.
+            try { HistoryDb(ctx).saveScan(priced) } catch (_: Exception) {}
+            main.post { busy = false; showResults(priced, result.lotNotes) }
+        } catch (e: Exception) {
+            main.post { busy = false; showMessage(e.message ?: "Något gick fel.") }
+        }
+    }
+
+    // ---------- Paneler ----------
+
+    private fun panelParams(): WindowManager.LayoutParams {
+        val (w, h) = screenSize(wm)
+        val width = min((w * 0.94).toInt(), dp(440))
+        return WindowManager.LayoutParams(
+            width, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (h * 0.08).toInt()
+        }
+    }
+
+    private fun card(): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(12))
+        background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.WHITE) }
+        elevation = dp(10).toFloat()
+    }
+
+    private fun text(t: String, size: Float = 14f, bold: Boolean = false, color: Int = Color.rgb(30, 30, 30)) =
+        TextView(ctx).apply {
+            text = t; textSize = size; setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    private fun buttonRow(vararg buttons: Pair<String, () -> Unit>) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.END
+        setPadding(0, dp(8), 0, 0)
+        buttons.forEach { (label, action) ->
+            addView(Button(ctx, null, android.R.attr.borderlessButtonStyle).apply {
+                text = label; setTextColor(Color.rgb(200, 25, 35)); setOnClickListener { action() }
+            })
+        }
+    }
+
+    private var outsideDismissAt = 0L
+
+    private fun setPanel(view: View) {
+        // Byt panel utan att bollen åker tillbaka in mot kanten.
+        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        panel = null
+        // Hela panelen stängs genom att trycka utanför.
+        view.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_OUTSIDE) { outsideDismissAt = System.currentTimeMillis(); removePanel(); true } else false
+        }
+        wm.addView(view, panelParams())
+        panel = view
+    }
+
+    private fun removePanel() {
+        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        panel = null
+        if (!busy) redock()
+    }
+
+    private fun showStatus(msg: String) {
+        val c = card()
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(ProgressBar(ctx).apply { isIndeterminate = true }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        row.addView(text("  $msg", 15f))
+        c.addView(row)
+        setPanel(c)
+        // Statuspanelen ska inte stängas av ett tryck utanför.
+        c.setOnTouchListener(null)
+    }
+
+    private fun showMessage(msg: String) {
+        val c = card()
+        c.addView(text("Pokémon-skanner", 16f, true))
+        c.addView(text(msg).apply { setPadding(0, dp(6), 0, 0) })
+        c.addView(buttonRow("Stäng" to { removePanel() }, "Skanna igen" to { scan() }))
+        setPanel(c)
+    }
+
+    private fun openHistory() {
+        removePanel()
+        ctx.startActivity(Intent(ctx, HistoryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun showMenu() {
+        val c = card()
+        c.addView(text("Pokémon-skanner", 16f, true))
+        c.addView(text("Öppna en annons eller bild med kort och tryck Skanna.", 13f, color = Color.GRAY))
+        c.addView(Button(ctx).apply {
+            text = "Skanna skärmen"
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(Color.rgb(228, 32, 40)) }
+            setOnClickListener { scan() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(10) })
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        lastResults?.let { saved -> actions += "Senaste resultat" to { setPanel(saved) } }
+        actions += "Historik" to { openHistory() }
+        actions += "Stäng av" to { source.stop() }
+        actions += "Avbryt" to { removePanel() }
+        c.addView(buttonRow(*actions.toTypedArray()))
+        setPanel(c)
+    }
+
+    private fun showResults(cards: List<PricedCard>, lotNotes: String) {
+        val c = card()
+        val total = cards.sumOf { (it.valueSek ?: 0.0) * it.card.quantity }
+        val count = cards.sumOf { it.card.quantity }
+        val unknown = cards.count { it.valueSek == null }
+
+        c.addView(text(if (cards.isEmpty()) "Inga kort hittades" else "$count kort · ca ${sek.format(total)} kr", 19f, true))
+        if (unknown > 0) c.addView(text("$unknown kort saknar pris och ingår inte i summan.", 12f, color = Color.GRAY))
+
+        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        cards.forEach { list.addView(cardRow(it)) }
+        if (lotNotes.isNotBlank()) list.addView(text(lotNotes, 13f, color = Color.DKGRAY).apply { setPadding(0, dp(10), 0, 0) })
+        list.addView(text("Pris = Cardmarket trend × skick, omräknat till SEK. Kontrollera alltid själv innan du köper.", 11f, color = Color.GRAY).apply { setPadding(0, dp(10), 0, 0) })
+
+        val (_, h) = screenSize(wm)
+        val scroll = ScrollView(ctx).apply { addView(list) }
+        // Begränsa höjden så panelen inte täcker hela skärmen.
+        scroll.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        val holder = object : FrameLayout(ctx) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxH = (h * 0.62).toInt()
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
+            }
+        }
+        holder.addView(scroll)
+        c.addView(holder)
+        c.addView(buttonRow("Historik" to { openHistory() }, "Stäng" to { removePanel() }, "Skanna igen" to { scan() }))
+        lastResults = c
+        setPanel(c)
+    }
+
+    private fun cardRow(p: PricedCard): View {
+        val k = p.card
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(9), 0, dp(9))
+        }
+        val left = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val title = (if (k.quantity > 1) "${k.quantity}× " else "") + k.nameEn.ifBlank { k.name }
+        left.addView(text(title, 15f, true))
+        val details = listOfNotNull(
+            (p.matchedSet ?: k.setEn).ifBlank { null },
+            (p.matchedNumber?.let { "#$it" } ?: k.number.ifBlank { null }),
+            k.variant.ifBlank { null }?.takeIf { it != "normal" },
+            k.graded ?: k.condition.ifBlank { null }?.takeIf { it != "okänt" },
+            k.language.ifBlank { null }?.takeIf { !it.startsWith("eng") },
+        ).joinToString(" · ")
+        if (details.isNotBlank()) left.addView(text(details, 12f, color = Color.DKGRAY))
+        val sourceLabel = when (p.source) {
+            "cardmarket" -> "Cardmarket trend" + (p.trendEur?.let { " %.2f €".format(Locale("sv", "SE"), it) } ?: "")
+            "tcgplayer" -> "TCGplayer (USD)"
+            "claude" -> "Claudes uppskattning"
+            else -> "Inget pris hittat"
+        }
+        val warn = if (k.confidence in 0.01..0.59) " · osäker träff" else ""
+        left.addView(text(sourceLabel + warn, 11f, color = if (warn.isEmpty()) Color.GRAY else Color.rgb(200, 110, 0)))
+        row.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val price = p.valueSek?.let { "${sek.format(it)} kr" } ?: "–"
+        row.addView(text(price, 16f, true).apply { gravity = Gravity.END; setPadding(dp(8), 0, 0, 0) })
+
+        p.cardmarketUrl?.let { url ->
+            row.setOnClickListener {
+                removePanel()
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        return row
+    }
+}

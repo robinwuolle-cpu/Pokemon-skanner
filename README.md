@@ -30,17 +30,31 @@ Samma prompt och prislogik som Chrome-tillägget `pokemon-kortvarderare`.
 ## Komma igång
 
 1. Skapa en Claude API-nyckel på <https://console.anthropic.com> och klistra in den i appen. Tryck **Spara**.
-2. Tryck **Tillåt visning över andra appar** och slå på reglaget för Pokémon-skanner.
-3. Tryck **Starta skanningsbubblan**. Android frågar om skärminspelning – välj
-   **Hela skärmen** och **Starta**.
-4. Öppna Tradera, Blocket, Vinted, Facebook eller vad du vill. Tryck på Pokébollen och sedan **Skanna skärmen**.
+2. Slå på Pokébollen (tillgänglighetstjänst – ingen fråga om skärminspelning):
+   - **Samsung:** tryck **Öppna Tillgänglighet** i appen → *Installerade appar* → **Pokémon-skanner (Pokébollen)** → slå på → **Tillåt**.
+   - **Xiaomi (HyperOS/MIUI):** Inställningar → *Ytterligare inställningar* → *Tillgänglighet* → *Nedladdade appar* → **Pokémon-skanner** → slå på.
+   - Är reglaget grått eller står det *Begränsad inställning*? Det är Androids skydd för appar som inte kommer från Play Butik.
+     Tryck **Öppna appinfo** i appen → **⋮** uppe till höger → **Tillåt begränsade inställningar**, och försök igen.
+3. Öppna Tradera, Blocket, Vinted, Facebook eller vad du vill. Tryck på Pokébollen och sedan **Skanna skärmen**.
    Efter några sekunder visas korten och värdet. Tryck på ett kort för att öppna det på Cardmarket.
 
 - **Dra** Pokébollen vart du vill. Släpper du den nära vänster eller höger kant glider den in så att ungefär 60 % göms bakom kanten. Trycker du på den glider den ut och skannermenyn visas. När du stänger menyn eller resultatet går den tillbaka in mot kanten.
-- I menyn finns också **Senaste resultat** och **Stäng av**.
-- Bubblan kan också stängas från notisen.
+- I menyn finns också **Senaste resultat**, **Historik** och **Stäng av**.
 
-Skärminspelningen måste godkännas igen varje gång bubblan startas (det kräver Android).
+### Så skannas skärmen
+Appen läser texten som syns på skärmen (rubrik, beskrivning, kortnamn och nummer) och tar en skärmbild via
+tillgänglighetstjänsten. Båda skickas till Claude, så att den ser korten och kan läsa nummer och set exakt ur
+annonstexten. Ingenting läses eller skickas förrän du själv trycker **Skanna skärmen**.
+
+### Prishistorik
+Varje skanning sparas i en databas i telefonen. Under **Historik** (i bollens meny eller i appen) finns en tabell
+med ett kort per rad: senaste värde, ändring sedan förra skanningen, Cardmarkets 7- och 30-dagarssnitt och om
+marknadspriset stiger eller sjunker. Tryck på ett kort för att se alla skanningar av det.
+
+### Reserv: skärminspelning
+Går tillgänglighetstjänsten inte att slå på kan du starta bollen med **Starta med skärminspelning** i appen.
+Den kräver behörigheten *Visa över andra appar* (på Xiaomi även *Visa popup-fönster*) och att du godkänner
+skärminspelning (välj **Hela skärmen**) varje gång bollen startas.
 
 ## Kostnad
 
