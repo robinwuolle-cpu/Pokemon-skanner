@@ -324,7 +324,7 @@ class ScanService : Service() {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
         var dragging = false; var downTime = 0L
-        val longPress = Runnable { if (!dragging) showMenu() }
+        val longPress = Runnable { if (!dragging) onBubbleTap() }
 
         view.setOnTouchListener { _, e ->
             when (e.action) {
@@ -347,6 +347,7 @@ class ScanService : Service() {
                 MotionEvent.ACTION_UP -> {
                     main.removeCallbacks(longPress)
                     if (dragging) {
+                        dockedX = null
                         snapToEdge(params); wm.updateViewLayout(view, params)
                         settings.bubbleX = params.x; settings.bubbleY = params.y
                     } else if (System.currentTimeMillis() - downTime < 600) {
@@ -386,10 +387,36 @@ class ScanService : Service() {
         else if (p.x + p.width > w - zone) p.x = w - p.width + hide
     }
 
+    /** Var bollen låg gömd mot kanten innan den gled ut (null = inte gömd). */
+    private var dockedX: Int? = null
+
+    /** Tryck på bollen: den glider ut från kanten och skannermenyn visas. */
     private fun onBubbleTap() {
         if (busy) return
         if (panel != null) { removePanel(); return }
-        scan()
+        // Trycket på bollen stängde nyss panelen (räknades som tryck utanför) – öppna inte igen.
+        if (System.currentTimeMillis() - outsideDismissAt < 700) return
+        val p = bubbleParams
+        val b = bubble
+        if (p != null && b != null) {
+            val (w, _) = screenSize()
+            if (p.x < 0 || p.x + p.width > w) {
+                dockedX = p.x
+                p.x = if (p.x < 0) 0 else w - p.width
+                wm.updateViewLayout(b, p)
+            }
+        }
+        showMenu()
+    }
+
+    /** När menyn/resultatet stängs går bollen tillbaka in mot kanten. */
+    private fun redock() {
+        val x = dockedX ?: return
+        dockedX = null
+        val p = bubbleParams ?: return
+        val b = bubble ?: return
+        p.x = x
+        try { wm.updateViewLayout(b, p) } catch (_: Exception) {}
     }
 
     // ---------- Skanning ----------
@@ -468,10 +495,16 @@ class ScanService : Service() {
         }
     }
 
+    private var outsideDismissAt = 0L
+
     private fun setPanel(view: View) {
-        removePanel()
-        // Hela panelen kan dras bort genom att trycka utanför.
-        view.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) { removePanel(); true } else false }
+        // Byt panel utan att bollen åker tillbaka in mot kanten.
+        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        panel = null
+        // Hela panelen stängs genom att trycka utanför.
+        view.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_OUTSIDE) { outsideDismissAt = System.currentTimeMillis(); removePanel(); true } else false
+        }
         wm.addView(view, panelParams())
         panel = view
     }
@@ -479,6 +512,7 @@ class ScanService : Service() {
     private fun removePanel() {
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null
+        if (!busy) redock()
     }
 
     private fun showStatus(msg: String) {
@@ -503,10 +537,16 @@ class ScanService : Service() {
     private fun showMenu() {
         val c = card()
         c.addView(text("Pokémon-skanner", 16f, true))
-        c.addView(text("Tryck på bubblan för att skanna. Dra den för att flytta.", 13f, color = Color.GRAY))
+        c.addView(text("Öppna en annons eller bild med kort och tryck Skanna.", 13f, color = Color.GRAY))
+        c.addView(Button(this).apply {
+            text = "Skanna skärmen"
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(Color.rgb(228, 32, 40)) }
+            setOnClickListener { scan() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(10) })
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         lastResults?.let { saved -> actions += "Senaste resultat" to { setPanel(saved) } }
-        actions += "Stäng av bubblan" to { stopEverything() }
+        actions += "Stäng av" to { stopEverything() }
         actions += "Avbryt" to { removePanel() }
         c.addView(buttonRow(*actions.toTypedArray()))
         setPanel(c)

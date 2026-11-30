@@ -33,11 +33,11 @@ Samma prompt och prislogik som Chrome-tillägget `pokemon-kortvarderare`.
 2. Tryck **Tillåt visning över andra appar** och slå på reglaget för Pokémon-skanner.
 3. Tryck **Starta skanningsbubblan**. Android frågar om skärminspelning – välj
    **Hela skärmen** och **Starta**.
-4. Öppna Tradera, Blocket, Vinted, Facebook eller vad du vill. Tryck på bubblan.
+4. Öppna Tradera, Blocket, Vinted, Facebook eller vad du vill. Tryck på Pokébollen och sedan **Skanna skärmen**.
    Efter några sekunder visas korten och värdet. Tryck på ett kort för att öppna det på Cardmarket.
 
-- **Dra** Pokébollen vart du vill. Släpper du den nära vänster eller höger kant glider den in så att ungefär 60 % göms bakom kanten. Tryck på den som vanligt för att skanna.
-- **Håll inne** bollen för meny: senaste resultat eller stäng av bubblan.
+- **Dra** Pokébollen vart du vill. Släpper du den nära vänster eller höger kant glider den in så att ungefär 60 % göms bakom kanten. Trycker du på den glider den ut och skannermenyn visas. När du stänger menyn eller resultatet går den tillbaka in mot kanten.
+- I menyn finns också **Senaste resultat** och **Stäng av**.
 - Bubblan kan också stängas från notisen.
 
 Skärminspelningen måste godkännas igen varje gång bubblan startas (det kräver Android).
