@@ -7,9 +7,52 @@ import org.json.JSONObject
  * "TG05/TG30", "SWSH050") i texten från skärmen och textigenkänningen, slår upp dem
  * på pokemontcg.io och väljer det kort vars namn också står i texten.
  */
+/** En rad från textigenkänningen med textens höjd i pixlar (stor text = troligen kortnamnet). */
+data class OcrLine(val text: String, val height: Int)
+
 object FreeScanner {
 
-    data class Result(val cards: List<PricedCard>, val notes: String, val listing: ListingPrice?)
+    /** alternatives = möjliga kort att välja bland när bara namnet kunde läsas. */
+    data class Result(
+        val cards: List<PricedCard>,
+        val notes: String,
+        val listing: ListingPrice?,
+        val alternatives: List<PricedCard> = emptyList(),
+    )
+
+    private val digitLike = mapOf('O' to '0', 'o' to '0', 'D' to '0', 'Q' to '0', 'I' to '1', 'l' to '1', '|' to '1', 'i' to '1',
+        'S' to '5', 's' to '5', 'B' to '8', 'Z' to '2', 'z' to '2', 'G' to '6', 'g' to '9', 'T' to '7')
+
+    // Ett nummer som textigenkänningen kan ha läst fel: "l46 / l2B" → "146/128"
+    private val fuzzyNumber = Regex("""(?<![A-Za-z0-9])([0-9OoDQIl|iSsBZzGgT]{1,3})\s{0,2}[/\\]\s{0,2}([0-9OoDQIl|iSsBZzGgT]{2,3})(?![A-Za-z0-9])""")
+
+    /** Lägger till rättade varianter av nummer med vanliga läsfel. */
+    fun fixDigits(text: String): String {
+        val fixed = fuzzyNumber.findAll(text).mapNotNull { m ->
+            val (a, b) = m.destructured
+            val digitsBefore = (a + b).count { it.isDigit() }
+            if (digitsBefore < 2) return@mapNotNull null
+            val fa = a.map { digitLike[it] ?: it }.joinToString("")
+            val fb = b.map { digitLike[it] ?: it }.joinToString("")
+            if (fa.all { it.isDigit() } && fb.all { it.isDigit() }) "$fa/$fb" else null
+        }.toList()
+        return if (fixed.isEmpty()) text else text + "\n" + fixed.joinToString("\n")
+    }
+
+    /** Troliga kortnamn: den största texten som består av ord (kortnamnet står stort överst på kortet). */
+    fun nameCandidates(lines: List<OcrLine>, extra: String = ""): List<String> {
+        val bad = setOf("stage", "basic", "trainer", "energy", "weakness", "resistance", "retreat", "pokemon", "pokémon", "illus", "hp", "item", "supporter", "evolves")
+        fun clean(s: String) = s.replace(Regex("""\b(HP|Hp|hp)?\s*\d+.*$"""), "")
+            .replace(Regex("""[^\p{L}' .\-]"""), " ").replace(Regex("\\s+"), " ").trim()
+        val byHeight = lines
+            .map { clean(it.text) to it.height }
+            .filter { (t, _) -> t.length in 3..24 && t.count { it.isLetter() } >= 3 && t.split(" ").size <= 3 }
+            .filter { (t, _) -> t.split(" ").first().lowercase().trim('.', '\'', '-') !in bad }
+            .sortedByDescending { it.second }
+            .map { it.first }
+        val fromTitle = extra.lines().take(3).map { clean(it) }.filter { it.length in 3..24 }
+        return (byHeight + fromTitle).distinctBy { it.lowercase() }.take(6)
+    }
 
     private data class NumberHit(val number: String, val total: String?)
 
@@ -107,7 +150,50 @@ object FreeScanner {
 
     // ---------- Uppslag ----------
 
-    fun scan(text: String, tcgApiKey: String, rates: PriceLookup.Rates): Result {
+    fun scan(screenText: String, ocr: List<OcrLine>, tcgApiKey: String, rates: PriceLookup.Rates): Result {
+        val text = fixDigits(listOf(screenText, ocr.joinToString("\n") { it.text }).filter { it.isNotBlank() }.joinToString("\n"))
+        val r = scanText(text, tcgApiKey, rates)
+        if (r.cards.isNotEmpty()) return r
+        // Inget nummer gav en träff – sök på kortnamnet i stället och låt användaren välja.
+        val names = nameCandidates(ocr, screenText)
+        val wantedTotal = findNumbers(text).firstNotNullOfOrNull { it.second?.toIntOrNull() }
+        val wantedNumber = findNumbers(text).firstOrNull()?.first?.trimStart('0')
+        val alts = mutableListOf<JSONObject>()
+        for (name in names) {
+            val q = name.replace("\"", "")
+            val hits = try { PriceLookup.search("name:\"$q\"", tcgApiKey) } catch (_: Exception) { emptyList() }
+            if (hits.isNotEmpty()) {
+                alts += hits
+                if (alts.size >= 8) break
+            }
+        }
+        if (alts.isEmpty()) return r
+        val cond = condition(text)
+        val variant = variant(text)
+        // Kort med rätt nummer eller samma setstorlek först, annars nyast först (API:t sorterar redan så).
+        val sorted = alts.distinctBy { it.optString("id") }.sortedByDescending { c ->
+            var s = 0
+            if (wantedNumber != null && c.optString("number").trimStart('0') == wantedNumber) s += 2
+            if (wantedTotal != null && c.optJSONObject("set")?.optInt("printedTotal") == wantedTotal) s += 1
+            s
+        }.take(8)
+        val priced = sorted.map { m ->
+            PriceLookup.priceMatched(
+                FoundCard(
+                    name = m.optString("name"), nameEn = m.optString("name"),
+                    setEn = m.optJSONObject("set")?.optString("name") ?: "",
+                    setCode = m.optJSONObject("set")?.optString("ptcgoCode") ?: "",
+                    number = m.optString("number"), language = "", variant = variant,
+                    condition = if (cond == "okänt") "NM" else cond, graded = null, quantity = 1,
+                    confidence = 0.4, estimatedValueEur = null, notes = "",
+                ), m, rates
+            )
+        }
+        val note = "Kortnumret gick inte att läsa (eller finns inte i databasen än), men namnet ${sorted.first().optString("name")} hittades. Tryck på rätt kort nedan."
+        return Result(emptyList(), note, r.listing, priced)
+    }
+
+    fun scanText(text: String, tcgApiKey: String, rates: PriceLookup.Rates): Result {
         val normText = norm(text)
         val numbers = findNumbers(text)
         val cond = condition(text)

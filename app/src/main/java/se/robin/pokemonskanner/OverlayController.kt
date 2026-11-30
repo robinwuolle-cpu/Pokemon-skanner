@@ -274,7 +274,7 @@ class OverlayController(
             showMessage(source.unavailableMessage())
             return
         }
-        showStatus("Läser texten på skärmen…")
+        showStatus("Läser texten på skärmen (tar några sekunder)…")
         Thread { runScan(cap) }.start()
     }
 
@@ -288,16 +288,19 @@ class OverlayController(
 
     /** Gratisläget: textigenkänning i telefonen + kortnummer → pokemontcg.io. */
     private fun runFreeScan(cap: Capture) {
-        val ocr = cap.jpegBase64?.let { try { TextOcr.recognize(it) } catch (_: Exception) { "" } } ?: ""
-        val text = listOf(cap.screenText, ocr).filter { it.isNotBlank() }.joinToString("\n")
+        val ocr = cap.jpegBase64?.let { try { TextOcr.recognize(it) } catch (ex: Exception) { CrashLog.save(ctx, ex); emptyList() } } ?: emptyList()
         main.post { showStatus("Slår upp korten…") }
         val rates = settings.rates()
-        val r = FreeScanner.scan(text, settings.tcgApiKey, rates)
-        finish(r.cards, r.notes, r.listing, rates)
+        val r = FreeScanner.scan(cap.screenText, ocr, settings.tcgApiKey, rates)
+        finish(r.cards, r.notes, r.listing, rates, r.alternatives)
     }
 
-    private fun finish(priced: List<PricedCard>, notes: String, listingRaw: ListingPrice?, rates: PriceLookup.Rates) {
+    private fun finish(priced: List<PricedCard>, notes: String, listingRaw: ListingPrice?, rates: PriceLookup.Rates, alternatives: List<PricedCard> = emptyList()) {
         val listing = listingRaw?.let { l -> PriceLookup.listingSek(l, rates)?.let { (price, ship) -> Listing(l, price, ship) } }
+        if (priced.isEmpty() && alternatives.isNotEmpty()) {
+            main.post { busy = false; showResults(emptyList(), notes, listing, alternatives) }
+            return
+        }
         // Spara i prishistoriken.
         if (priced.isNotEmpty()) try {
             val db = HistoryDb(ctx)
@@ -306,6 +309,19 @@ class OverlayController(
             listing?.let { db.saveListing(time, it.source.title, it.source.type, it.priceSek, it.shippingSek, priced.sumOf { p -> (p.valueSek ?: 0.0) * p.card.quantity }) }
         } catch (_: Exception) {}
         main.post { busy = false; showResults(priced, notes, listing) }
+    }
+
+    /** Användaren valde rätt kort bland namnträffarna. */
+    private fun chooseAlternative(p: PricedCard, listing: Listing?) {
+        Thread {
+            try {
+                val db = HistoryDb(ctx)
+                val time = System.currentTimeMillis()
+                db.saveScan(listOf(p), time)
+                listing?.let { db.saveListing(time, it.source.title, it.source.type, it.priceSek, it.shippingSek, (p.valueSek ?: 0.0)) }
+            } catch (_: Exception) {}
+        }.start()
+        showResults(listOf(p), "", listing)
     }
 
     // ---------- Paneler ----------
@@ -426,13 +442,13 @@ class OverlayController(
         }
     }
 
-    private fun showResults(cards: List<PricedCard>, lotNotes: String, listing: Listing?) {
+    private fun showResults(cards: List<PricedCard>, lotNotes: String, listing: Listing?, alternatives: List<PricedCard> = emptyList()) {
         val c = card()
         val total = cards.sumOf { (it.valueSek ?: 0.0) * it.card.quantity }
         val count = cards.sumOf { it.card.quantity }
         val unknown = cards.count { it.valueSek == null }
 
-        c.addView(text(if (cards.isEmpty()) "Inga kort hittades" else "$count kort · ca ${sek.format(total)} kr", 19f, true))
+        c.addView(text(if (cards.isEmpty() && alternatives.isNotEmpty()) "Välj rätt kort" else if (cards.isEmpty()) "Inga kort hittades" else "$count kort · ca ${sek.format(total)} kr", 19f, true))
         if (unknown > 0) c.addView(text("$unknown kort saknar pris och ingår inte i summan.", 12f, color = Color.GRAY))
         if (listing != null && cards.isNotEmpty()) {
             val withShip = listing.priceSek + (listing.shippingSek ?: 0.0)
@@ -449,8 +465,10 @@ class OverlayController(
         }
 
         val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        if (alternatives.isNotEmpty() && lotNotes.isNotBlank()) list.addView(text(lotNotes, 13f, color = Color.DKGRAY).apply { setPadding(0, dp(4), 0, dp(4)) })
         cards.forEach { list.addView(cardRow(it)) }
-        if (lotNotes.isNotBlank()) list.addView(text(lotNotes, 13f, color = Color.DKGRAY).apply { setPadding(0, dp(10), 0, 0) })
+        alternatives.forEach { alt -> list.addView(cardRow(alt) { chooseAlternative(alt, listing) }) }
+        if (alternatives.isEmpty() && lotNotes.isNotBlank()) list.addView(text(lotNotes, 13f, color = Color.DKGRAY).apply { setPadding(0, dp(10), 0, 0) })
         list.addView(text("Pris = Cardmarket trend × skick, omräknat till SEK. Kontrollera alltid själv innan du köper.", 11f, color = Color.GRAY).apply { setPadding(0, dp(10), 0, 0) })
 
         val (_, h) = screenSize(wm)
@@ -470,7 +488,7 @@ class OverlayController(
         setPanel(c)
     }
 
-    private fun cardRow(p: PricedCard): View {
+    private fun cardRow(p: PricedCard, onPick: (() -> Unit)? = null): View {
         val k = p.card
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -500,6 +518,10 @@ class OverlayController(
         val price = p.valueSek?.let { "${sek.format(it)} kr" } ?: "–"
         row.addView(text(price, 16f, true).apply { gravity = Gravity.END; setPadding(dp(8), 0, 0, 0) })
 
+        if (onPick != null) {
+            row.setOnClickListener { onPick() }
+            return row
+        }
         p.cardmarketUrl?.let { url ->
             row.setOnClickListener {
                 removePanel()
